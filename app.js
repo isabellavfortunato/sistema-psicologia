@@ -25,6 +25,9 @@ const hojeIso = () => iso(hoje());
 const agoraHM = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
 const inicioSemana = d => addDays(d, -((d.getDay() + 6) % 7));
 const $ = id => document.getElementById(id);
+const dataBR = s => { if (!s) return ""; const [y, m, d] = s.split("-"); return `${d}/${m}/${y}`; };
+const idadeDe = p => { if (p.nascimento) { const n = parse(p.nascimento), h = hoje(); let a = h.getFullYear() - n.getFullYear(); if (h.getMonth() < n.getMonth() || (h.getMonth() === n.getMonth() && h.getDate() < n.getDate())) a--; return a; } return p.idade ?? null; };
+const whats = tel => { const d = String(tel || "").replace(/\D/g, ""); return d.length >= 10 ? "https://wa.me/" + (d.length <= 11 ? "55" + d : d) : ""; };
 const val = id => $(id).value.trim();
 const num = id => Number(String($(id).value).replace(",", ".")) || 0;
 
@@ -170,7 +173,7 @@ V.pacientes = () => {
     <thead><tr><th>Paciente</th><th>Formato</th><th>Horário</th><th class="r">Valor</th><th class="r">Em aberto</th><th>Situação</th></tr></thead>
     <tbody>${lista.map(p => {
       const aberto = state.sessoes.filter(s => s.pid === p.id && conta(s) && !s.pago).reduce((a, s) => a + (s.valor || 0), 0);
-      return `<tr class="click" onclick="abrirPaciente('${p.id}')"><td><strong>${esc(p.nome)}</strong>${p.idade && p.idade < 18 ? ' <span class="pill warn">menor</span>' : ""}${p.exemplo ? ' <span class="pill">exemplo</span>' : ""}</td><td>${localTxt(p.local)}</td><td>${p.dow !== null && p.dow !== "" && p.dow !== undefined ? `${DIAS[p.dow]}, ${esc(p.hora)}${p.freq === "quinzenal" ? " (quinzenal)" : ""}` : '<span class="muted">a definir</span>'}</td><td class="r">${brl(p.valor)}${p.social ? ' <span class="pill">social</span>' : ""}</td><td class="r">${aberto ? `<span class="pill bad">${brl(aberto)}</span>` : '<span class="muted">nada</span>'}</td><td>${pacPill(p.status)}</td></tr>`;
+      return `<tr class="click" onclick="abrirPaciente('${p.id}')"><td><strong>${esc(p.nome)}</strong>${idadeDe(p) !== null && idadeDe(p) < 18 ? ' <span class="pill warn">menor</span>' : ""}${p.exemplo ? ' <span class="pill">exemplo</span>' : ""}</td><td>${localTxt(p.local)}</td><td>${p.dow !== null && p.dow !== "" && p.dow !== undefined ? `${DIAS[p.dow]}, ${esc(p.hora)}${p.freq === "quinzenal" ? " (quinzenal)" : ""}` : '<span class="muted">a definir</span>'}</td><td class="r">${brl(p.valor)}${p.social ? ' <span class="pill">social</span>' : ""}</td><td class="r">${aberto ? `<span class="pill bad">${brl(aberto)}</span>` : '<span class="muted">nada</span>'}</td><td>${pacPill(p.status)}</td></tr>`;
     }).join("") || '<tr><td colspan="6" class="muted">Nenhum paciente nesta lista.</td></tr>'}</tbody>
   </table></div>`;
 };
@@ -183,10 +186,13 @@ function fichaPaciente(p) {
   const docs = state.documentos.filter(d => d.pid === p.id);
   const temHorario = p.dow !== null && p.dow !== "" && p.dow !== undefined && p.hora;
   return `
-  <div class="head"><h1>${esc(p.nome)}<em>${p.idade ? p.idade + " anos · " : ""}${localTxt(p.local)} · ${pacPill(p.status)}</em></h1>
+  <div class="head"><h1>${esc(p.nome)}<em>${idadeDe(p) !== null ? idadeDe(p) + " anos · " : ""}${localTxt(p.local)} · ${pacPill(p.status)}</em></h1>
     <div class="row"><button class="btn ghost" onclick="voltarLista()">Voltar à lista</button><button class="btn ghost" onclick="formPaciente('${p.id}')">Editar cadastro</button>${temHorario && p.status === "atendimento" ? `<button class="btn ghost" onclick="formGerar('${p.id}')">Gerar sessões</button>` : ""}<button class="btn" onclick="formDeclaracao('${p.id}')">Declaração de comparecimento</button></div></div>
   <div class="grid two">
     <div class="card"><h2>Cadastro</h2><table style="margin-top:8px">
+      <tr><th>Nascimento</th><td>${p.nascimento ? `${dataBR(p.nascimento)} (${idadeDe(p)} anos)` : '<span class="muted">não informado</span>'}</td></tr>
+      <tr><th>Telefone</th><td>${p.telefone ? `${esc(p.telefone)}${whats(p.telefone) ? ` <a class="pill" href="${whats(p.telefone)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}` : '<span class="muted">não informado</span>'}</td></tr>
+      <tr><th>E-mail</th><td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="muted">não informado</span>'}</td></tr>
       <tr><th>CPF</th><td>${esc(p.cpf) || '<span class="pill warn">falta o CPF, obrigatório no recibo</span>'}</td></tr>
       <tr><th>Horário fixo</th><td>${temHorario ? `${DIAS[p.dow]}, ${esc(p.hora)}, ${p.freq}` : "a definir"}</td></tr>
       <tr><th>Valor da sessão</th><td>${brl(p.valor)}${p.social ? " (valor social)" : ""}</td></tr>
@@ -544,7 +550,7 @@ function formPaciente(id) {
   abrir(`<div class="head"><h2>${id ? "Editar cadastro" : "Cadastrar paciente"}</h2><button class="btn ghost sm" onclick="fechar()">Fechar</button></div>
   <form class="form" onsubmit="event.preventDefault();salvarPaciente('${id || ""}')">
     <div class="full"><label for="np-n">Nome completo</label><input id="np-n" required value="${esc(p.nome)}"></div>
-    <div><label for="np-i">Idade</label><input id="np-i" type="number" min="1" value="${p.idade ?? ""}"></div>
+    <div><label for="np-nasc">Data de nascimento</label><input id="np-nasc" type="date" max="${hojeIso()}" value="${esc(p.nascimento)}"></div>
     <div><label for="np-c">CPF</label><input id="np-c" value="${esc(p.cpf)}" placeholder="000.000.000-00"></div>
     <div><label for="np-s">Situação</label><select id="np-s">${opt("atendimento", "em atendimento", p.status)}${opt("espera", "lista de espera", p.status)}${opt("pausa", "pausa", p.status)}${opt("alta", "alta", p.status)}</select></div>
     <div><label for="np-l">Formato</label><select id="np-l">${opt("online", "online", p.local)}${opt("clinica", "presencial na clínica", p.local)}</select></div>
@@ -555,6 +561,8 @@ function formPaciente(id) {
     <div><label class="check" style="margin-top:26px"><input type="checkbox" id="np-so" ${p.social ? "checked" : ""}> Valor social</label></div>
     <div><label for="np-in">Início do atendimento</label><input id="np-in" type="date" value="${esc(p.inicio)}"></div>
     <div><label for="np-o">Como chegou</label><input id="np-o" value="${esc(p.origem)}" placeholder="Instagram, indicação"></div>
+    <div><label for="np-t">Telefone</label><input id="np-t" type="tel" autocomplete="off" value="${esc(p.telefone)}" placeholder="(21) 99999-9999"></div>
+    <div><label for="np-em">E-mail</label><input id="np-em" type="email" autocomplete="off" value="${esc(p.email)}"></div>
     <div class="full"><label for="np-e">Contato de emergência</label><input id="np-e" value="${esc(p.emergencia)}"></div>
     <div class="full"><label for="np-r">Responsável legal (menores de 18 anos)</label><input id="np-r" value="${esc(p.responsavel)}" placeholder="Nome, parentesco e data da autorização"></div>
     <div class="full"><label for="np-de">Avaliação da demanda</label><textarea id="np-de">${esc(p.demanda)}</textarea></div>
@@ -565,7 +573,7 @@ function formPaciente(id) {
 }
 function salvarPaciente(id) {
   const dados = {
-    nome: val("np-n"), idade: $("np-i").value ? num("np-i") : null, cpf: val("np-c"), status: val("np-s"), local: val("np-l"),
+    nome: val("np-n"), nascimento: val("np-nasc"), idade: null, telefone: val("np-t"), email: val("np-em"), cpf: val("np-c"), status: val("np-s"), local: val("np-l"),
     dow: $("np-d").value === "" ? null : Number($("np-d").value), hora: val("np-h"), freq: val("np-f"), valor: num("np-v"), social: $("np-so").checked,
     inicio: val("np-in"), origem: val("np-o"), emergencia: val("np-e"), responsavel: val("np-r"), demanda: $("np-de").value, objetivos: $("np-ob").value, encerramento: $("np-en").value
   };
@@ -639,8 +647,8 @@ function exportarCSV(tipo) {
   const c = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
   let linhas;
   if (tipo === "pacientes") {
-    linhas = [["Nome", "Idade", "CPF", "Situação", "Formato", "Dia fixo", "Horário", "Frequência", "Valor", "Valor social", "Início", "Origem", "Contato de emergência", "Responsável legal", "Demanda", "Objetivos", "Encerramento"],
-      ...state.pacientes.map(p => [p.nome, p.idade, p.cpf, p.status, localTxt(p.local), p.dow !== null && p.dow !== undefined && p.dow !== "" ? DIAS[p.dow] : "", p.hora, p.freq, String(p.valor).replace(".", ","), p.social ? "sim" : "não", p.inicio, p.origem, p.emergencia, p.responsavel, p.demanda, p.objetivos, p.encerramento])];
+    linhas = [["Nome", "Data de nascimento", "Idade", "Telefone", "E-mail", "CPF", "Situação", "Formato", "Dia fixo", "Horário", "Frequência", "Valor", "Valor social", "Início", "Origem", "Contato de emergência", "Responsável legal", "Demanda", "Objetivos", "Encerramento"],
+      ...state.pacientes.map(p => [p.nome, dataBR(p.nascimento), idadeDe(p) ?? "", p.telefone, p.email, p.cpf, p.status, localTxt(p.local), p.dow !== null && p.dow !== undefined && p.dow !== "" ? DIAS[p.dow] : "", p.hora, p.freq, String(p.valor).replace(".", ","), p.social ? "sim" : "não", p.inicio, p.origem, p.emergencia, p.responsavel, p.demanda, p.objetivos, p.encerramento])];
   } else {
     linhas = [["Data", "Horário", "Paciente", "Formato", "Situação", "Falta cobrada", "Valor", "Pago", "Recibo emitido", "Evolução"],
       ...state.sessoes.map(s => [fmt(s.data) + "/" + s.data.slice(0, 4), s.hora, P(s.pid).nome, localTxt(s.local), s.status, s.cobrada ? "sim" : "não", String(s.valor).replace(".", ","), s.pago ? "sim" : "não", s.recibo ? "sim" : "não", s.evolucao])];
@@ -686,7 +694,7 @@ async function carregarExemplos() {
   const ops = [];
   base.forEach(([nome, idade, local, dow, hora, freq, valor, demanda, objetivos]) => {
     const pid = novoId("pacientes");
-    ops.push({ tipo: "set", col: "pacientes", id: pid, dados: { nome: nome + " (exemplo)", idade, cpf: "", status: "atendimento", local, dow, hora, freq, valor, social: valor < 200, inicio: iso(addDays(t, -70)), origem: "Exemplo", emergencia: "", responsavel: idade < 18 ? "Mãe, autorização assinada" : "", demanda, objetivos, encerramento: "", exemplo: true } });
+    ops.push({ tipo: "set", col: "pacientes", id: pid, dados: { nome: nome + " (exemplo)", nascimento: iso(new Date(t.getFullYear() - idade, (idade * 7) % 12, 1 + (idade * 3) % 27)), telefone: "(21) 99" + String(100 + idade).slice(-3) + "-" + String(4000 + idade * 37).slice(-4), email: nome.split(" ")[0].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() + "@exemplo.com", cpf: "", status: "atendimento", local, dow, hora, freq, valor, social: valor < 200, inicio: iso(addDays(t, -70)), origem: "Exemplo", emergencia: "", responsavel: idade < 18 ? "Mãe, autorização assinada" : "", demanda, objetivos, encerramento: "", exemplo: true } });
     let d = addDays(t, -56); while (d.getDay() !== dow) d = addDays(d, 1);
     for (; d <= addDays(t, 28); d = addDays(d, freq === "quinzenal" ? 14 : 7)) {
       const ds = iso(d), passado = ds < iso(t);
