@@ -117,7 +117,6 @@ V.painel = () => {
   const sem = state.sessoes.filter(s => s.data >= iso(semIni) && s.data <= iso(semFim) && s.status !== "cancelada");
   const espera = state.pacientes.filter(p => p.status === "espera").length;
   const rp = recibosPend(), ep = evoPend(), pp = pagPend(), ss = semSituacao();
-  const proxSup = state.supervisoes.find(s => s.data >= ti);
   const saud = new Date().getHours() < 12 ? "Bom dia" : new Date().getHours() < 18 ? "Boa tarde" : "Boa noite";
   return `${avisosTopo()}
   <div class="head"><h1>${saud}${state.config.nome ? ", " + esc(state.config.nome.split(" ")[0]) : ""}<em>${DIAS[t.getDay()]}, ${fmtLong(ti)}</em></h1>
@@ -139,8 +138,7 @@ V.painel = () => {
       ${ep.slice(-4).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Registrar evolução</div><div class="s">${esc(P(s.pid).nome)}, sessão de ${fmt(s.data)}</div></div><span class="pill warn">prontuário</span></div>`).join("")}
       ${rp.slice(0, 3).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Emitir recibo</div><div class="s">${esc(P(s.pid).nome)}, ${fmt(s.data)}, ${brl(s.valor)}</div></div><span class="pill warn">Receita Saúde</span></div>`).join("")}
       ${pp.slice(0, 3).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Pagamento em aberto</div><div class="s">${esc(P(s.pid).nome)}, ${fmt(s.data)}, ${brl(s.valor)}</div></div><span class="pill bad">a receber</span></div>`).join("")}
-      ${proxSup ? `<div class="item" onclick="location.hash='carreira'"><div><div class="t">Supervisão</div><div class="s">${DIAS[parse(proxSup.data).getDay()]}, ${fmtLong(proxSup.data)}</div></div><span class="pill">carreira</span></div>` : ""}
-      ${!ss.length && !ep.length && !rp.length && !pp.length && !proxSup ? '<p class="muted">Nenhuma pendência. Tudo em dia.</p>' : ""}
+      ${!ss.length && !ep.length && !rp.length && !pp.length ? '<p class="muted">Nenhuma pendência. Tudo em dia.</p>' : ""}
     </div></div>
   </div>`;
 };
@@ -301,34 +299,6 @@ V.documentos = () => {
     <tbody>${state.documentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(d => `<tr><td>${fmt(d.data)}</td><td>${esc(d.tipo)}</td><td>${esc(P(d.pid).nome)}</td><td class="r"><button class="x" onclick="apagarItem('documentos','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum documento emitido.</td></tr>'}</tbody></table></div>`;
 };
 
-V.carreira = () => {
-  const ti = hojeIso(), prox = state.supervisoes.find(s => s.data >= ti);
-  const horas = state.formacoes.filter(f => f.situacao === "concluído").reduce((a, f) => a + (Number(f.horas) || 0), 0);
-  return `
-  <div class="head"><h1>Carreira<em>registro, supervisão, formação e guarda dos prontuários</em></h1></div>
-  <div class="grid cards">
-    <div class="card kpi blue"><div class="label">Registro</div><div class="num">${esc(state.config.crp) || "CRP"}</div><div class="sub">${state.config.crp ? "número informado em Configurações" : "informe o número em Configurações"}</div></div>
-    <div class="card kpi"><div class="label">Próxima supervisão</div><div class="num">${prox ? fmt(prox.data) : "sem data"}</div><div class="sub">${prox ? DIAS[parse(prox.data).getDay()] : "cadastre abaixo"}</div></div>
-    <div class="card kpi"><div class="label">Horas de formação</div><div class="num">${horas} h</div><div class="sub">cursos concluídos</div></div>
-  </div>
-  <div class="grid two section">
-    <div class="card tablewrap"><h2>Supervisão</h2><table style="margin-top:8px"><thead><tr><th>Data</th><th>Caso ou tema</th><th></th></tr></thead>
-      <tbody>${state.supervisoes.map(s => `<tr><td>${fmt(s.data)}</td><td>${esc(s.tema)}</td><td class="r"><button class="x" onclick="apagarItem('supervisoes','${s.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="3" class="muted">Nenhuma supervisão cadastrada.</td></tr>'}</tbody></table>
-      <form class="form" style="margin-top:12px" onsubmit="event.preventDefault();novaSupervisao()">
-        <div><label for="sv-d">Data</label><input id="sv-d" type="date" required></div>
-        <div><label for="sv-t">Caso ou tema</label><input id="sv-t" placeholder="Use só as iniciais"></div>
-        <div class="full"><button class="btn sm" type="submit">Adicionar supervisão</button></div></form></div>
-    <div class="card tablewrap"><h2>Formação</h2><table style="margin-top:8px"><thead><tr><th>Curso</th><th class="r">Horas</th><th>Situação</th><th></th></tr></thead>
-      <tbody>${state.formacoes.map(f => `<tr><td>${esc(f.curso)}</td><td class="r">${f.horas}</td><td>${f.situacao === "concluído" ? '<span class="pill ok">concluído</span>' : '<span class="pill">em andamento</span>'}</td><td class="r"><button class="x" onclick="apagarItem('formacoes','${f.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum curso cadastrado.</td></tr>'}</tbody></table>
-      <form class="form" style="margin-top:12px" onsubmit="event.preventDefault();novaFormacao()">
-        <div class="full"><label for="fo-c">Curso</label><input id="fo-c" required></div>
-        <div><label for="fo-h">Horas</label><input id="fo-h" type="number" min="0"></div>
-        <div><label for="fo-s">Situação</label><select id="fo-s"><option value="em andamento">em andamento</option><option value="concluído">concluído</option></select></div>
-        <div class="full"><button class="btn sm" type="submit">Adicionar curso</button></div></form></div>
-  </div>
-  <div class="section lock"><strong>Guarda dos prontuários.</strong> A Resolução CFP 01/2009 fala em no mínimo 5 anos, e há orientação de conselho regional para 20 anos a partir do último registro, com base na Lei 13.787/2018. Confirme o prazo com o seu CRP e guarde as cópias baixadas pelo mesmo período.</div>`;
-};
-
 V.configuracoes = () => {
   const c = state.config, d = diasSemBackup();
   const nEx = state.pacientes.filter(p => p.exemplo).length;
@@ -353,6 +323,7 @@ V.configuracoes = () => {
     <p>${d === null ? "Nenhuma cópia baixada até agora." : `Última cópia baixada em ${fmtLong(c.ultimoBackup)}, há ${d} dias.`} O arquivo completo serve para restaurar tudo no sistema; as planilhas abrem no Excel e no Google Planilhas.</p>
     <div class="row"><button class="btn" onclick="exportarJSON()">Baixar cópia completa</button><button class="btn ghost" onclick="exportarCSV('pacientes')">Planilha de pacientes</button><button class="btn ghost" onclick="exportarCSV('sessoes')">Planilha de sessões e prontuário</button><button class="btn ghost" onclick="$('imp').click()">Restaurar a partir de uma cópia</button><input id="imp" type="file" accept="application/json,.json" style="display:none" onchange="importarJSON(this.files[0]);this.value=''"></div>
     <p class="note">Os arquivos contêm dados de saúde das pacientes. Guarde em local protegido por senha e não envie por e-mail nem por WhatsApp.</p></div>
+  <div class="section lock"><strong>Guarda dos prontuários.</strong> A Resolução CFP 01/2009 fala em no mínimo 5 anos, e há orientação de conselho regional para 20 anos a partir do último registro, com base na Lei 13.787/2018. Confirme o prazo com o seu CRP e guarde as cópias baixadas pelo mesmo período.</div>
   <div class="grid two section">
     <div class="card"><h2>Dados de exemplo</h2><p>${nEx ? `Há ${nEx} pacientes de exemplo no sistema, com as sessões delas.` : "Nenhum dado de exemplo no sistema."}</p>
       <div class="row">${nEx ? '<button class="btn danger" onclick="apagarExemplos()">Apagar dados de exemplo</button>' : '<button class="btn ghost" onclick="carregarExemplos()">Carregar dados de exemplo</button>'}</div></div>
@@ -386,7 +357,7 @@ V.login = () => state.modoLogin === "criar" ? `
   </div></div>`;
 
 /* ================= render ================= */
-const ROTAS = ["painel", "agenda", "pacientes", "financeiro", "clinica", "documentos", "carreira", "configuracoes"];
+const ROTAS = ["painel", "agenda", "pacientes", "financeiro", "clinica", "documentos", "configuracoes"];
 function render() {
   const app = $("app"), tabs = $("tabs");
   if (!state.user) { tabs.style.display = "none"; $("marca").style.visibility = "hidden"; app.innerHTML = V.login(); return; }
@@ -589,7 +560,7 @@ function excluirPaciente(id) {
   }, true);
 }
 
-/* ================= documentos, carreira, configurações ================= */
+/* ================= documentos e configurações ================= */
 function formDeclaracao(pid) {
   const ativos = state.pacientes.filter(p => state.sessoes.some(s => s.pid === p.id && s.status === "realizada"));
   if (!ativos.length) { toast("Nenhuma sessão realizada ainda."); return; }
