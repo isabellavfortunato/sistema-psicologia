@@ -167,7 +167,7 @@ V.pacientes = () => {
     <div class="chips">${filtros.map(([k, t]) => `<button class="chip ${state.filtro === k ? "on" : ""}" onclick="setFiltro('${k}')">${t}</button>`).join("")}</div>
     <div style="min-width:220px"><input id="busca" placeholder="Buscar pelo nome" value="${esc(state.busca)}" oninput="buscar(this.value)"></div>
   </div>
-  <div class="card tablewrap"><table>
+  <div class="card tablewrap"><table class="resp">
     <thead><tr><th>Paciente</th><th>Formato</th><th>Horário</th><th class="r">Valor</th><th class="r">Em aberto</th><th>Situação</th></tr></thead>
     <tbody>${lista.map(p => {
       const aberto = state.sessoes.filter(s => s.pid === p.id && conta(s) && !s.pago).reduce((a, s) => a + (s.valor || 0), 0);
@@ -252,7 +252,7 @@ V.financeiro = () => {
       <div class="list" style="margin-top:10px">${recibosPend().slice(0, 8).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">${esc(P(s.pid).nome)}</div><div class="s">${fmt(s.data)}, ${brl(s.valor)}</div></div><button class="btn sm" onclick="event.stopPropagation();marcarRecibo('${s.id}')">Marcar como emitido</button></div>`).join("") || '<p class="muted">Todos os recibos estão em dia.</p>'}</div>
     </div>
   </div>
-  <div class="section card tablewrap"><h2>Sessões do mês</h2><table style="margin-top:8px">
+  <div class="section card tablewrap"><h2>Sessões do mês</h2><table class="resp" style="margin-top:8px">
     <thead><tr><th>Data</th><th>Paciente</th><th>Formato</th><th>Situação</th><th class="r">Valor</th><th>Pagamento</th><th>Recibo</th></tr></thead>
     <tbody>${linhas.map(s => `<tr class="click" onclick="abrirSessao('${s.id}')"><td>${fmt(s.data)} ${s.hora}</td><td>${esc(P(s.pid).nome)}</td><td>${localTxt(s.local)}</td><td>${statusPill(s)}</td><td class="r">${brl(s.valor)}</td><td>${s.status === "agendada" ? '<span class="muted">ainda não</span>' : s.pago ? '<span class="pill ok">pago</span>' : '<span class="pill bad">em aberto</span>'}</td><td>${!conta(s) || !s.pago ? '<span class="muted">sem pagamento</span>' : s.recibo ? '<span class="pill ok">emitido</span>' : '<span class="pill warn">a emitir</span>'}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">Nenhuma sessão neste mês.</td></tr>'}</tbody>
   </table></div>`;
@@ -271,7 +271,7 @@ V.clinica = () => {
     <div class="card kpi"><div class="label">A pagar à clínica</div><div class="num">${brl(r.sala)}</div><div class="sub">horas × valor da hora</div></div>
     <div class="card kpi"><div class="label">Receita presencial</div><div class="num">${brl(r.ss.filter(s => s.local === "clinica" && conta(s)).reduce((a, s) => a + (s.valor || 0), 0))}</div><div class="sub">sessões feitas na clínica</div></div>
   </div>
-  <div class="section card tablewrap"><h2>Conferência com a cobrança da clínica</h2><table style="margin-top:8px">
+  <div class="section card tablewrap"><h2>Conferência com a cobrança da clínica</h2><table class="resp" style="margin-top:8px">
     <thead><tr><th>Dia</th><th>Sessões</th><th class="r">Horas</th><th class="r">Valor da hora</th><th class="r">Total do dia</th></tr></thead>
     <tbody>${dias.map(d => `<tr><td>${DIAS[parse(d).getDay()]}, ${fmt(d)}</td><td>${porDia[d].map(s => `${s.hora} ${esc(P(s.pid).nome.split(" ")[0])}${s.status === "falta" ? " (falta)" : ""}${s.status === "agendada" ? " (agendada)" : ""}`).join(", ")}</td><td class="r">${porDia[d].length}</td><td class="r">${brl(vh)}</td><td class="r">${brl(porDia[d].length * vh)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma sessão presencial neste mês.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="2">Total do mês</td><td class="r">${r.horas}</td><td></td><td class="r">${brl(r.sala)}</td></tr></tfoot>
@@ -294,7 +294,7 @@ V.documentos = () => {
   <div class="head"><h1>Documentos<em>modelos e histórico do que foi emitido</em></h1></div>
   <div class="grid cards">${modelos.map(([t, s]) => `<div class="card"><h3>${t}</h3><p class="muted" style="margin:6px 0 12px;font-size:14px">${s}</p>${t === "Declaração de comparecimento" ? '<button class="btn sm" onclick="formDeclaracao()">Gerar agora</button>' : `<button class="btn sm ghost" onclick="registrarDocManual('${t}')">Registrar emissão</button>`}</div>`).join("")}</div>
   <p class="note">Os outros modelos entram nas próximas versões. Por enquanto, quando emitir um deles fora do sistema, registre a emissão para manter o histórico.</p>
-  <div class="section card tablewrap"><h2>Emitidos</h2><table style="margin-top:8px">
+  <div class="section card tablewrap"><h2>Emitidos</h2><table class="resp" style="margin-top:8px">
     <thead><tr><th>Data</th><th>Documento</th><th>Paciente</th><th></th></tr></thead>
     <tbody>${state.documentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(d => `<tr><td>${fmt(d.data)}</td><td>${esc(d.tipo)}</td><td>${esc(P(d.pid).nome)}</td><td class="r"><button class="x" onclick="apagarItem('documentos','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum documento emitido.</td></tr>'}</tbody></table></div>`;
 };
@@ -370,6 +370,11 @@ function render() {
   tabs.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + rota));
   const foco = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   app.innerHTML = V[rota]();
+  // rótulos das colunas para a leitura em cartões no celular
+  app.querySelectorAll("table.resp").forEach(tb => {
+    const cab = [...tb.querySelectorAll("thead th")].map(th => th.textContent.trim());
+    tb.querySelectorAll("tbody tr, tfoot tr").forEach(tr => { let i = 0; [...tr.children].forEach(td => { if (cab[i]) td.dataset.label = cab[i]; i += Number(td.getAttribute("colspan") || 1); }); });
+  });
   if (foco === "busca" && $("busca")) { $("busca").focus(); try { $("busca").setSelectionRange(pos, pos); } catch (e) {} }
 }
 window.addEventListener("hashchange", () => { if ((location.hash || "").slice(1) !== "pacientes") state.paciente = null; render(); window.scrollTo(0, 0); });

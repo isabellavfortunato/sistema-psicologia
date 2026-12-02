@@ -133,3 +133,71 @@ label{font-size:14px;color:var(--muted);display:block;margin-bottom:4px}
 .x{background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;text-decoration:underline;font-family:var(--body)}
 @media (max-width:640px){.offline{padding:6px 16px}}
 td a{color:var(--accent-dark)}
+
+/* ---------- celular ---------- */
+nav.tabs .ic,nav.tabs .short{display:none}
+input,select,textarea{font-size:16px}
+@media (max-width:700px){
+  body{padding:0;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .shell{border-radius:0;box-shadow:none;min-height:100vh;min-height:100dvh}
+  header.top{position:sticky;top:0;z-index:5;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;gap:8px}
+  .mono{font-size:26px}
+  nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(7,1fr);gap:0;padding:4px 2px calc(4px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(30,40,55,.08)}
+  nav.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:8px;font-size:11px;line-height:1.1;min-height:48px;justify-content:center;color:var(--muted)}
+  nav.tabs a.on{background:transparent;color:var(--accent-dark);font-weight:600}
+  nav.tabs a.on .ic{stroke:var(--accent-dark)}
+  nav.tabs .ic{display:block;width:22px;height:22px;fill:none;stroke:var(--muted);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  nav.tabs .full{display:none}
+  nav.tabs .short{display:block}
+  .demo,.offline{font-size:12px;padding:6px 16px}
+  main{padding:16px 14px 24px}
+  h1{font-size:28px}
+  h1 em,h2 em{font-size:18px}
+  h2{font-size:20px}
+  .head{margin-bottom:16px;align-items:stretch}
+  .head > .row,.head > .btn{width:100%}
+  .head > .btn,.head > .row > .btn{flex:1 1 auto;justify-content:center;text-align:center}
+  .btn{min-height:42px;padding:9px 14px}
+  .btn.sm{min-height:36px}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .card{padding:13px 14px}
+  .kpi .num{font-size:24px}
+  .kpi .label{font-size:13px}
+  .kpi .sub{font-size:12px}
+  .two{grid-template-columns:1fr}
+  .grid.two .card .grid.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .week{grid-template-columns:1fr;overflow:visible}
+  .day{min-height:0}
+  .chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch;width:100%}
+  .chip{flex:0 0 auto;min-height:38px}
+  .row > div[style*="min-width"]{min-width:0!important;width:100%}
+  .item{padding:12px}
+  td,th{padding:8px 6px}
+  .card > table th{width:38%}
+  .pill{white-space:normal}
+  /* tabelas de lista viram cartões */
+  table.resp thead{display:none}
+  table.resp,table.resp tbody,table.resp tfoot,table.resp tr,table.resp td{display:block;width:100%}
+  table.resp tr{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:10px;background:var(--card)}
+  table.resp td{border:0;padding:4px 0;display:flex;justify-content:space-between;gap:12px;text-align:right}
+  table.resp td::before{content:attr(data-label);color:var(--muted);font-size:13px;text-align:left;flex:0 0 auto}
+  table.resp td:not([data-label])::before{content:none}
+  table.resp td:first-child{text-align:left;font-size:17px}
+  table.resp td:first-child::before{content:none}
+  table.resp td.r{text-align:right}
+  table.resp tfoot tr{background:var(--soft)}
+  .card.tablewrap{background:transparent;border:0;padding:0}
+  .section.card.tablewrap > h2{margin:0 0 10px}
+  .modal-bg{padding:0;align-items:stretch}
+  .modal{max-width:none;min-height:100%;border-radius:0;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+  .modal .head{position:sticky;top:0;background:var(--paper);z-index:1;padding-top:4px;flex-wrap:nowrap;align-items:flex-start}
+  .modal .head > .btn{width:auto;flex:0 0 auto}
+  .form{grid-template-columns:1fr}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);text-align:center}
+  .banner{font-size:14px}
+  .banner .btn{width:100%}
+  .preview{padding:16px;font-size:16px}
+  .login-wrap{margin:10px auto}
+  .quote{display:none}
+}
+@media (max-width:360px){nav.tabs a{font-size:10px}.cards{grid-template-columns:1fr}}
