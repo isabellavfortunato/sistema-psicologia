@@ -360,7 +360,7 @@ V.login = () => state.modoLogin === "criar" ? `
 const ROTAS = ["painel", "agenda", "pacientes", "financeiro", "clinica", "documentos", "configuracoes"];
 function render() {
   const app = $("app"), tabs = $("tabs");
-  if (!state.user) { tabs.style.display = "none"; $("marca").style.visibility = "hidden"; app.innerHTML = V.login(); return; }
+  if (!state.user) { tabs.style.display = "none"; app.innerHTML = V.login(); return; }
   tabs.style.display = ""; $("marca").style.visibility = "";
   $("mono").textContent = iniciais(state.config.nome);
   $("nomeTopo").textContent = state.config.nome || "Consultório";
