@@ -89,13 +89,9 @@ function pacotesAte(pid) {
   const meses = [...new Set(state.sessoes.filter(s => s.pid === pid && s.status !== "cancelada").map(s => s.data.slice(0, 7)))].filter(k => k <= k0).sort();
   return meses.flatMap(k => { const [y, m] = k.split("-").map(Number); return pacotesDoMes(y, m - 1).filter(x => x.pid === pid); });
 }
-function despesasDoMes(y, m, horas) {
-  const k = chaveMes(y, m), ult = new Date(y, m + 1, 0).getDate();
-  const dataDia = d => d ? `${k}-${pad(Math.min(Number(d), ult))}` : "";
-  const fixas = (state.config.despesas || []).map((d, i) => ({ tipo: "fixa", i, item: d.item, valor: Number(d.valor) || 0, data: dataDia(d.dia), dia: d.dia || "" }));
-  const doMesLista = state.despesas.filter(d => d.mes === k).map(d => ({ tipo: "mes", id: d.id, item: d.item, valor: Number(d.valor) || 0, data: d.data || "" }));
-  const sala = horas ? [{ tipo: "sala", item: `Sala da clínica (${horas} h × ${brl(state.config.valorHoraSala)})`, valor: horas * (state.config.valorHoraSala || 0), data: dataDia(state.config.diaSala), dia: state.config.diaSala || "" }] : [];
-  return [...fixas, ...doMesLista, ...sala].sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999"));
+function despesasDoMes(y, m) {
+  const k = chaveMes(y, m);
+  return state.despesas.filter(d => d.mes === k).map(d => ({ id: d.id, item: d.item, valor: Number(d.valor) || 0, data: d.data || "" })).sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999"));
 }
 function resumoMes(y, m) {
   const ss = doMes(y, m), pac = pacotesDoMes(y, m);
@@ -104,7 +100,7 @@ function resumoMes(y, m) {
   const previstoPac = pac.reduce((a, x) => a + x.valor, 0), recebidoPac = pac.filter(x => x.pago).reduce((a, x) => a + x.valor, 0);
   const agendadas = ss.filter(s => s.status === "agendada" && !emPacote(s)).reduce((a, s) => a + (s.valor || 0), 0);
   const horas = ss.filter(ocupaSala).length, sala = horas * (state.config.valorHoraSala || 0);
-  const desp = despesasDoMes(y, m, horas), despesas = desp.reduce((a, d) => a + d.valor, 0);
+  const desp = despesasDoMes(y, m), despesas = desp.reduce((a, d) => a + d.valor, 0);
   const recebido = recebidoSess + recebidoPac, emAberto = (previstoSess - recebidoSess) + (previstoPac - recebidoPac);
   return { ss, pac, recebido, emAberto, agendadas, aindaReceber: emAberto + agendadas, horas, sala, desp, despesas, sobra: recebido - despesas };
 }
@@ -151,7 +147,7 @@ V.painel = () => {
     ["pacientes", "Pacientes", "Cadastro, prontuário e evolução"],
     ["agenda", "Agenda", "Sessões da semana e agendamento"],
     ["financeiro", "Financeiro", "Pagamentos, recibos e despesas"],
-    ["documentos", "Documentos", "Modelos, emitidos e sala da clínica"],
+    ["documentos", "Documentos", "Modelos e documentos emitidos"],
     ["configuracoes", "Configurações", "Seus dados e cópias de segurança"]
   ];
   return `${avisosTopo()}
@@ -165,10 +161,10 @@ V.agenda = () => {
   return `
   <div class="head"><h1>Agenda<em>${ini.getDate()} de ${MESES[ini.getMonth()]} a ${fimS.getDate()} de ${MESES[fimS.getMonth()]}</em></h1>
     <div class="row"><button class="btn ghost" onclick="mudaSemana(-7)">Semana anterior</button><button class="btn ghost" onclick="mudaSemana(0)">Hoje</button><button class="btn ghost" onclick="mudaSemana(7)">Próxima semana</button><button class="btn" onclick="formSessao()">Agendar sessão</button></div></div>
-  <div class="legend" style="margin-bottom:12px"><span>online</span><span class="c">presencial na clínica (sala paga por hora)</span></div>
+  <div class="legend" style="margin-bottom:12px"><span>online</span><span class="c">presencial na clínica</span></div>
   <div class="week">${dias.map(d => {
     const ds = iso(d), ss = state.sessoes.filter(s => s.data === ds), h = ss.filter(ocupaSala).length;
-    return `<div class="day ${ds === hojeIso() ? "today" : ""}"><h3>${DIAS[d.getDay()]}</h3><div class="date">${fmt(ds)}${h ? ` · ${h} h de sala` : ""}</div>
+    return `<div class="day ${ds === hojeIso() ? "today" : ""}"><h3>${DIAS[d.getDay()]}</h3><div class="date">${fmt(ds)}</div>
       ${ss.map(s => `<div class="slot ${s.local} ${s.status}" onclick="abrirSessao('${s.id}')"><b>${s.hora}</b>${esc(P(s.pid).nome)}</div>`).join("") || '<div class="muted" style="font-size:14px">Livre</div>'}</div>`;
   }).join("")}</div>`;
 };
@@ -259,48 +255,16 @@ V.financeiro = () => {
   <div class="section grid cards">
     <div class="card kpi blue"><div class="label">Recebido no mês</div><div class="num">${brl(r.recebido)}</div><div class="sub">sessões e pacotes pagos</div></div>
     <div class="card kpi"><div class="label">Ainda vai receber</div><div class="num">${brl(r.aindaReceber)}</div><div class="sub">${brl(r.emAberto)} em aberto e ${brl(r.agendadas)} de sessões agendadas</div></div>
-    <div class="card kpi"><div class="label">Despesas do mês</div><div class="num">${brl(r.despesas)}</div><div class="sub">${r.desp.length} lançamentos</div></div>
+    <div class="card kpi"><div class="label">Despesas do mês</div><div class="num">${brl(r.despesas)}</div><div class="sub">${r.desp.length} ${r.desp.length === 1 ? "despesa" : "despesas"}</div></div>
     <div class="card kpi"><div class="label">Sobrou</div><div class="num">${brl(r.sobra)}</div><div class="sub">recebido menos despesas</div></div>
   </div>
-  <div class="section card tablewrap"><h2>Despesas de ${MESES[m]}</h2><table class="resp" style="margin-top:8px">
-    <thead><tr><th>Pagamento</th><th>Despesa</th><th>Tipo</th><th class="r">Valor</th><th></th></tr></thead>
-    <tbody>${r.desp.map(d => `<tr><td>${d.tipo === "mes" ? (d.data ? dataBR(d.data) : '<span class="muted">sem data</span>') : `<label class="dia">dia <input type="number" min="1" max="31" value="${esc(d.dia)}" aria-label="Dia de pagamento de ${esc(d.item)}" onchange="${d.tipo === "sala" ? "salvarDiaSala(this.value)" : `salvarDiaFixa(${d.i},this.value)`}"></label>`}</td><td>${esc(d.item)}</td><td>${d.tipo === "fixa" ? '<span class="pill">fixa, todo mês</span>' : d.tipo === "sala" ? '<span class="pill">sala, pelas horas</span>' : '<span class="pill">só neste mês</span>'}</td><td class="r">${brl(d.valor)}</td><td class="r">${d.tipo === "fixa" ? `<button class="x" onclick="removerDespesa(${d.i})">excluir</button>` : d.tipo === "mes" ? `<button class="x" onclick="apagarItem('despesas','${d.id}')">excluir</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma despesa lançada neste mês.</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="3">Total</td><td class="r">${brl(r.despesas)}</td><td></td></tr></tfoot>
-  </table>
-  <div class="grid two" style="margin-top:16px">
-    <form class="form" onsubmit="event.preventDefault();novaDespesaMes('${k}')"><div class="full"><h3>Despesa deste mês</h3></div>
-      <div class="full"><label for="dm-i">Despesa</label><input id="dm-i" required placeholder="Curso, material, conserto"></div>
-      <div><label for="dm-v">Valor</label><input id="dm-v" type="number" min="0" step="0.01" required></div>
-      <div><label for="dm-d">Data de pagamento</label><input id="dm-d" type="date" required value="${k === hojeIso().slice(0, 7) ? hojeIso() : k + "-01"}"></div>
-      <div class="full"><button class="btn sm" type="submit">Lançar despesa</button></div></form>
-    <form class="form" onsubmit="event.preventDefault();novaDespesa()"><div class="full"><h3>Despesa fixa, todo mês</h3></div>
-      <div class="full"><label for="dp-i">Despesa</label><input id="dp-i" required placeholder="Supervisão, plataforma de vídeo"></div>
-      <div><label for="dp-v">Valor mensal</label><input id="dp-v" type="number" min="0" step="0.01" required></div>
-      <div><label for="dp-d">Dia de pagamento</label><input id="dp-d" type="number" min="1" max="31" required></div>
-      <div class="full"><button class="btn sm" type="submit">Adicionar despesa fixa</button></div></form>
-  </div>
-  <p class="note">A sala da clínica entra sozinha, pelas horas usadas no mês. O imposto do Carnê-Leão e o INSS de autônoma não estão nesta conta.</p></div>`;
+  <div class="section card tablewrap"><div class="row" style="justify-content:space-between"><h2>Despesas de ${MESES[m]}</h2><button class="btn sm" onclick="formDespesa('${k}')">Adicionar despesa</button></div>
+    <table class="resp" style="margin-top:8px">
+    <thead><tr><th>Pagamento</th><th>Despesa</th><th class="r">Valor</th><th></th></tr></thead>
+    <tbody>${r.desp.map(d => `<tr><td>${d.data ? dataBR(d.data) : '<span class="muted">sem data</span>'}</td><td>${esc(d.item)}</td><td class="r">${brl(d.valor)}</td><td class="r"><button class="x" onclick="apagarItem('despesas','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhuma despesa neste mês.</td></tr>'}</tbody>
+    ${r.desp.length ? `<tfoot><tr><td colspan="2">Total</td><td class="r">${brl(r.despesas)}</td><td></td></tr></tfoot>` : ""}
+  </table></div>`;
 };
-
-function secaoSala() {
-  const { y, m } = state.mes, r = resumoMes(y, m), porDia = {};
-  r.ss.filter(ocupaSala).forEach(s => { (porDia[s.data] ??= []).push(s); });
-  const dias = Object.keys(porDia).sort(), vh = state.config.valorHoraSala || 0;
-  return `
-  <div class="head" style="margin-top:34px"><h1>Sala da clínica<em>horas usadas em ${MESES[m]} de ${y}</em></h1>
-    <div class="row"><button class="btn ghost" onclick="mudaMes(-1)">Mês anterior</button><button class="btn ghost" onclick="mudaMes(1)">Próximo mês</button></div></div>
-  <div class="grid cards">
-    <div class="card kpi blue"><div class="label">Horas de sala</div><div class="num">${r.horas} h</div><div class="sub">${dias.length} dias na clínica</div></div>
-    <div class="card kpi"><div class="label">Valor da hora</div><div class="num">${brl(vh)}</div><div class="sub"><label for="vh" style="display:inline;color:inherit">Alterar:</label> <input id="vh" type="number" min="0" step="1" value="${vh}" style="width:90px;padding:3px 6px" onchange="salvarValorHora(this.value)"></div></div>
-    <div class="card kpi"><div class="label">A pagar à clínica</div><div class="num">${brl(r.sala)}</div><div class="sub">horas × valor da hora</div></div>
-    <div class="card kpi"><div class="label">Receita presencial</div><div class="num">${brl(r.ss.filter(s => s.local === "clinica" && conta(s)).reduce((a, s) => a + (s.valor || 0), 0))}</div><div class="sub">sessões feitas na clínica</div></div>
-  </div>
-  <div class="section card tablewrap"><h2>Conferência com a cobrança da clínica</h2><table class="resp" style="margin-top:8px">
-    <thead><tr><th>Dia</th><th>Sessões</th><th class="r">Horas</th><th class="r">Valor da hora</th><th class="r">Total do dia</th></tr></thead>
-    <tbody>${dias.map(d => `<tr><td>${DIAS[parse(d).getDay()]}, ${fmt(d)}</td><td>${porDia[d].map(s => `${s.hora} ${esc(P(s.pid).nome.split(" ")[0])}${s.status === "falta" ? " (falta)" : ""}${s.status === "agendada" ? " (agendada)" : ""}`).join(", ")}</td><td class="r">${porDia[d].length}</td><td class="r">${brl(vh)}</td><td class="r">${brl(porDia[d].length * vh)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma sessão presencial neste mês.</td></tr>'}</tbody>
-    <tfoot><tr><td colspan="2">Total do mês</td><td class="r">${r.horas}</td><td></td><td class="r">${brl(r.sala)}</td></tr></tfoot>
-  </table><p class="note">Cada sessão presencial ocupa 1 hora de sala. A falta da paciente continua contando, porque a sala ficou reservada; a sessão cancelada sai da conta.</p></div>`;
-}
 
 V.documentos = () => {
   const modelos = [
@@ -320,8 +284,7 @@ V.documentos = () => {
   <p class="note">Os outros modelos entram nas próximas versões. Por enquanto, quando emitir um deles fora do sistema, registre a emissão para manter o histórico.</p>
   <div class="section card tablewrap"><h2>Emitidos</h2><table class="resp" style="margin-top:8px">
     <thead><tr><th>Data</th><th>Documento</th><th>Paciente</th><th></th></tr></thead>
-    <tbody>${state.documentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(d => `<tr><td>${fmt(d.data)}</td><td>${esc(d.tipo)}</td><td>${esc(P(d.pid).nome)}</td><td class="r"><button class="x" onclick="apagarItem('documentos','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum documento emitido.</td></tr>'}</tbody></table></div>
-  ${secaoSala()}`;
+    <tbody>${state.documentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(d => `<tr><td>${fmt(d.data)}</td><td>${esc(d.tipo)}</td><td>${esc(P(d.pid).nome)}</td><td class="r"><button class="x" onclick="apagarItem('documentos','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum documento emitido.</td></tr>'}</tbody></table></div>`;
 };
 
 V.configuracoes = () => {
@@ -335,7 +298,6 @@ V.configuracoes = () => {
         <div class="full"><label for="cf-n">Nome profissional</label><input id="cf-n" value="${esc(c.nome)}"></div>
         <div><label for="cf-c">CRP</label><input id="cf-c" value="${esc(c.crp)}" placeholder="05/00000"></div>
         <div><label for="cf-ci">Cidade dos documentos</label><input id="cf-ci" value="${esc(c.cidade)}"></div>
-        <div><label for="cf-v">Valor da hora da sala</label><input id="cf-v" type="number" min="0" value="${c.valorHoraSala}"></div>
         <div class="full"><button class="btn" type="submit">Salvar</button></div></form></div>
   </div>
   <div class="section card"><h2>Cópia de segurança e exportação</h2>
@@ -644,13 +606,18 @@ function salvarDocManual() { gravar("documentos", novoId("documentos"), { tipo: 
 function apagarItem(col, id) { confirmar("Excluir este registro?", "Excluir", () => apagar(col, id), true); }
 function novaSupervisao() { gravar("supervisoes", novoId("supervisoes"), { data: val("sv-d"), tema: val("sv-t") || "A definir" }); }
 function novaFormacao() { gravar("formacoes", novoId("formacoes"), { curso: val("fo-c"), horas: num("fo-h"), situacao: val("fo-s") }); }
-function salvarPerfil() { gravarConfig({ nome: val("cf-n"), crp: val("cf-c"), cidade: val("cf-ci"), valorHoraSala: num("cf-v"), configurado: true }); toast("Dados salvos."); }
+function salvarPerfil() { gravarConfig({ nome: val("cf-n"), crp: val("cf-c"), cidade: val("cf-ci"), configurado: true }); toast("Dados salvos."); }
 function salvarValorHora(v) { gravarConfig({ valorHoraSala: Number(v) || 0 }); }
-function novaDespesa() { gravarConfig({ despesas: [...(state.config.despesas || []), { item: val("dp-i"), valor: num("dp-v"), dia: String(num("dp-d") || "") }] }); toast("Despesa fixa adicionada."); }
-function novaDespesaMes(k) { gravar("despesas", novoId("despesas"), { mes: val("dm-d").slice(0, 7) || k, item: val("dm-i"), valor: num("dm-v"), data: val("dm-d") }); toast("Despesa lançada."); }
-function salvarDiaFixa(i, v) { const d = [...(state.config.despesas || [])]; d[i] = { ...d[i], dia: String(Number(v) || "") }; gravarConfig({ despesas: d }); }
-function salvarDiaSala(v) { gravarConfig({ diaSala: String(Number(v) || "") }); }
-function removerDespesa(i) { confirmar(`Excluir a despesa fixa ${esc((state.config.despesas || [])[i]?.item)} de todos os meses?`, "Excluir", () => { const d = [...(state.config.despesas || [])]; d.splice(i, 1); gravarConfig({ despesas: d }); }, true); }
+function formDespesa(k) {
+  const hojeK = hojeIso().slice(0, 7);
+  abrir(`<div class="head"><h2>Adicionar despesa</h2><button class="btn ghost sm" onclick="fechar()">Fechar</button></div>
+  <form class="form" onsubmit="event.preventDefault();salvarDespesa()">
+    <div class="full"><label for="dp-i">Despesa</label><input id="dp-i" required placeholder="Aluguel, supervisão, curso"></div>
+    <div><label for="dp-v">Valor</label><input id="dp-v" type="number" min="0" step="0.01" required></div>
+    <div><label for="dp-d">Data de pagamento</label><input id="dp-d" type="date" required value="${k === hojeK ? hojeIso() : k + "-01"}"></div>
+    <div class="full" style="display:flex;justify-content:flex-end"><button class="btn" type="submit">Adicionar</button></div></form>`);
+}
+function salvarDespesa() { const data = val("dp-d"); gravar("despesas", novoId("despesas"), { mes: data.slice(0, 7), item: val("dp-i"), valor: num("dp-v"), data }); fechar(); toast("Despesa adicionada."); }
 
 /* ================= exportação, cópia e restauração ================= */
 function baixar(nome, conteudo, tipo) {
@@ -739,6 +706,6 @@ function apagarExemplos() {
 }
 
 /* ================= funções usadas no HTML ================= */
-Object.assign(window, { $, entrar, criarConta, modoLogin, esqueci, trocarSenha, sair, mudaSemana, mudaMes, setFiltro, buscar, abrirPaciente, voltarLista, fechar, abrirSessao, setStatus, setCampo, setRecibo, abrirPacote, setPacote, setPacoteRecibo, salvarEvo, excluirSessao, formSessao, salvarSessao, formGerar, gerarSessoes, formPaciente, salvarPaciente, excluirPaciente, formDeclaracao, textoDeclaracao, copiarDeclaracao, registrarDeclaracao, registrarDocManual, salvarDocManual, apagarItem, novaSupervisao, novaFormacao, salvarPerfil, salvarValorHora, novaDespesa, novaDespesaMes, salvarDiaFixa, salvarDiaSala, removerDespesa, exportarJSON, exportarCSV, importarJSON, carregarExemplos, apagarExemplos });
+Object.assign(window, { $, entrar, criarConta, modoLogin, esqueci, trocarSenha, sair, mudaSemana, mudaMes, setFiltro, buscar, abrirPaciente, voltarLista, fechar, abrirSessao, setStatus, setCampo, setRecibo, abrirPacote, setPacote, setPacoteRecibo, salvarEvo, excluirSessao, formSessao, salvarSessao, formGerar, gerarSessoes, formPaciente, salvarPaciente, excluirPaciente, formDeclaracao, textoDeclaracao, copiarDeclaracao, registrarDeclaracao, registrarDocManual, salvarDocManual, apagarItem, novaSupervisao, novaFormacao, salvarPerfil, salvarValorHora, formDespesa, salvarDespesa, exportarJSON, exportarCSV, importarJSON, carregarExemplos, apagarExemplos });
 if (!navigator.onLine) $("offline").style.display = "block";
 render();
