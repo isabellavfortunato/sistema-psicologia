@@ -32,11 +32,11 @@ const val = id => $(id).value.trim();
 const num = id => Number(String($(id).value).replace(",", ".")) || 0;
 
 /* ================= estado ================= */
-const CONFIG_PADRAO = { nome: "", crp: "", cidade: "Rio de Janeiro", valorHoraSala: 40, despesas: [], ultimoBackup: "", configurado: false };
-const COLECOES = ["pacientes", "sessoes", "documentos", "supervisoes", "formacoes"];
+const CONFIG_PADRAO = { nome: "", crp: "", cidade: "Rio de Janeiro", valorHoraSala: 40, diaSala: "", despesas: [], ultimoBackup: "", configurado: false };
+const COLECOES = ["pacientes", "sessoes", "mensalidades", "despesas", "documentos", "supervisoes", "formacoes"];
 const state = {
   user: null, config: { ...CONFIG_PADRAO }, carregado: new Set(),
-  pacientes: [], sessoes: [], documentos: [], supervisoes: [], formacoes: [],
+  pacientes: [], sessoes: [], mensalidades: [], despesas: [], documentos: [], supervisoes: [], formacoes: [],
   mes: { y: hoje().getFullYear(), m: hoje().getMonth() },
   semana: inicioSemana(hoje()),
   filtro: "atendimento", busca: "", paciente: null, modoLogin: "entrar", nomeCadastro: ""
@@ -68,17 +68,50 @@ const conta = s => s.status === "realizada" || (s.status === "falta" && s.cobrad
 const ocupaSala = s => s.local === "clinica" && s.status !== "cancelada";
 const jaPassou = s => s.data < hojeIso() || (s.data === hojeIso() && s.hora < agoraHM());
 const doMes = (y, m) => state.sessoes.filter(s => { const d = parse(s.data); return d.getFullYear() === y && d.getMonth() === m; });
-function resumoMes(y, m) {
-  const ss = doMes(y, m);
-  const previsto = ss.filter(conta).reduce((a, s) => a + (s.valor || 0), 0);
-  const recebido = ss.filter(s => conta(s) && s.pago).reduce((a, s) => a + (s.valor || 0), 0);
-  const horas = ss.filter(ocupaSala).length;
-  const sala = horas * (state.config.valorHoraSala || 0);
-  const despesas = (state.config.despesas || []).reduce((a, d) => a + (Number(d.valor) || 0), 0);
-  const agendadas = ss.filter(s => s.status === "agendada").reduce((a, s) => a + (s.valor || 0), 0);
-  return { ss, previsto, recebido, aReceber: previsto - recebido, horas, sala, despesas, agendadas, resultado: recebido - sala - despesas };
+const pacote = p => !!p && p.cobranca === "mensal";
+const emPacote = s => pacote(P(s.pid));
+const contaAvulsa = s => conta(s) && !emPacote(s);
+const chaveMes = (y, m) => `${y}-${pad(m + 1)}`;
+const nomeMes = k => { const [y, m] = k.split("-").map(Number); return `${MESES[m - 1]} de ${y}`; };
+const valorPacote = p => Number(p.valorMensal) || 0;
+// pacotes mensais devidos no mês: pacientes de pacote com pelo menos uma sessão não cancelada no mês
+function pacotesDoMes(y, m) {
+  const k = chaveMes(y, m), ss = doMes(y, m).filter(s => s.status !== "cancelada");
+  return state.pacientes.filter(pacote).map(p => {
+    const sp = ss.filter(s => s.pid === p.id); if (!sp.length) return null;
+    const d = state.mensalidades.find(x => x.id === `${p.id}_${k}`) || {};
+    return { id: `${p.id}_${k}`, pid: p.id, mes: k, sessoes: sp.length, valor: d.valor ?? valorPacote(p), pago: !!d.pago, recibo: !!d.recibo, semRecibo: !!d.semRecibo };
+  }).filter(Boolean);
 }
-const recibosPend = () => state.sessoes.filter(s => conta(s) && s.pago && !s.recibo);
+// todos os meses de pacote até o mês atual, para o que está em aberto
+function pacotesAte(pid) {
+  const k0 = chaveMes(hoje().getFullYear(), hoje().getMonth());
+  const meses = [...new Set(state.sessoes.filter(s => s.pid === pid && s.status !== "cancelada").map(s => s.data.slice(0, 7)))].filter(k => k <= k0).sort();
+  return meses.flatMap(k => { const [y, m] = k.split("-").map(Number); return pacotesDoMes(y, m - 1).filter(x => x.pid === pid); });
+}
+function despesasDoMes(y, m, horas) {
+  const k = chaveMes(y, m), ult = new Date(y, m + 1, 0).getDate();
+  const dataDia = d => d ? `${k}-${pad(Math.min(Number(d), ult))}` : "";
+  const fixas = (state.config.despesas || []).map((d, i) => ({ tipo: "fixa", i, item: d.item, valor: Number(d.valor) || 0, data: dataDia(d.dia), dia: d.dia || "" }));
+  const doMesLista = state.despesas.filter(d => d.mes === k).map(d => ({ tipo: "mes", id: d.id, item: d.item, valor: Number(d.valor) || 0, data: d.data || "" }));
+  const sala = horas ? [{ tipo: "sala", item: `Sala da clínica (${horas} h × ${brl(state.config.valorHoraSala)})`, valor: horas * (state.config.valorHoraSala || 0), data: dataDia(state.config.diaSala), dia: state.config.diaSala || "" }] : [];
+  return [...fixas, ...doMesLista, ...sala].sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999"));
+}
+function resumoMes(y, m) {
+  const ss = doMes(y, m), pac = pacotesDoMes(y, m);
+  const previstoSess = ss.filter(contaAvulsa).reduce((a, s) => a + (s.valor || 0), 0);
+  const recebidoSess = ss.filter(s => contaAvulsa(s) && s.pago).reduce((a, s) => a + (s.valor || 0), 0);
+  const previstoPac = pac.reduce((a, x) => a + x.valor, 0), recebidoPac = pac.filter(x => x.pago).reduce((a, x) => a + x.valor, 0);
+  const agendadas = ss.filter(s => s.status === "agendada" && !emPacote(s)).reduce((a, s) => a + (s.valor || 0), 0);
+  const horas = ss.filter(ocupaSala).length, sala = horas * (state.config.valorHoraSala || 0);
+  const desp = despesasDoMes(y, m, horas), despesas = desp.reduce((a, d) => a + d.valor, 0);
+  const recebido = recebidoSess + recebidoPac, emAberto = (previstoSess - recebidoSess) + (previstoPac - recebidoPac);
+  return { ss, pac, recebido, emAberto, agendadas, aindaReceber: emAberto + agendadas, horas, sala, desp, despesas, sobra: recebido - despesas };
+}
+const reciboPill = x => x.semRecibo ? '<span class="pill">não precisa</span>' : !x.pago ? '<span class="muted">sem pagamento</span>' : x.recibo ? '<span class="pill ok">emitido</span>' : '<span class="pill warn">a emitir</span>';
+const reciboPendente = x => x.pago && !x.recibo && !x.semRecibo;
+const abertoPaciente = p => pacote(p) ? pacotesAte(p.id).filter(x => !x.pago).reduce((a, x) => a + x.valor, 0) : state.sessoes.filter(s => s.pid === p.id && conta(s) && !s.pago).reduce((a, s) => a + (s.valor || 0), 0);
+const recibosPaciente = p => pacote(p) ? pacotesAte(p.id).filter(reciboPendente).length : state.sessoes.filter(s => s.pid === p.id && conta(s) && reciboPendente(s)).length;
 const evoPend = () => state.sessoes.filter(s => s.status === "realizada" && !(s.evolucao || "").trim());
 const pagPend = () => state.sessoes.filter(s => conta(s) && !s.pago);
 const semSituacao = () => state.sessoes.filter(s => s.status === "agendada" && jaPassou(s));
@@ -104,43 +137,27 @@ function avisosTopo() {
   return "";
 }
 
+const ICONES = {
+  pacientes: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .7 3.2 2.5 3.6 5.2"/>',
+  agenda: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  financeiro: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1.3"/>',
+  documentos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  configuracoes: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/>'
+};
 V.painel = () => {
-  const t = hoje(), ti = hojeIso();
-  if (!state.pacientes.length) return `
-    <div class="head"><h1>Boas-vindas${state.config.nome ? ", " + esc(state.config.nome.split(" ")[0]) : ""}<em>vamos começar o seu consultório</em></h1></div>
-    <div class="welcome"><h2>Primeiros passos</h2>
-      <p>Comece preenchendo o seu nome, o CRP e a cidade, que aparecem no topo e nos documentos. Depois cadastre as suas pacientes com o horário fixo de cada uma e o sistema monta a agenda das próximas semanas. Se preferir conhecer o sistema antes, carregue os dados de exemplo; eles aparecem marcados e podem ser apagados de uma vez em Configurações.</p>
-      <div class="row"><button class="btn" onclick="location.hash='configuracoes'">Preencher meus dados</button><button class="btn ghost" onclick="formPaciente()">Cadastrar a primeira paciente</button><button class="btn ghost" onclick="carregarExemplos()">Carregar dados de exemplo</button></div></div>`;
-  const r = resumoMes(t.getFullYear(), t.getMonth());
-  const hj = state.sessoes.filter(s => s.data === ti);
-  const semIni = inicioSemana(t), semFim = addDays(semIni, 6);
-  const sem = state.sessoes.filter(s => s.data >= iso(semIni) && s.data <= iso(semFim) && s.status !== "cancelada");
-  const espera = state.pacientes.filter(p => p.status === "espera").length;
-  const rp = recibosPend(), ep = evoPend(), pp = pagPend(), ss = semSituacao();
-  const saud = new Date().getHours() < 12 ? "Bom dia" : new Date().getHours() < 18 ? "Boa tarde" : "Boa noite";
+  const t = hoje(), ti = hojeIso(), h = new Date().getHours();
+  const saud = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  const botoes = [
+    ["pacientes", "Pacientes", "Cadastro, prontuário e evolução"],
+    ["agenda", "Agenda", "Sessões da semana e agendamento"],
+    ["financeiro", "Financeiro", "Pagamentos, recibos e despesas"],
+    ["documentos", "Documentos", "Modelos, emitidos e sala da clínica"],
+    ["configuracoes", "Configurações", "Seus dados e cópias de segurança"]
+  ];
   return `${avisosTopo()}
-  <div class="head"><h1>${saud}${state.config.nome ? ", " + esc(state.config.nome.split(" ")[0]) : ""}<em>${DIAS[t.getDay()]}, ${fmtLong(ti)}</em></h1>
-    <button class="btn" onclick="formSessao()">Agendar sessão</button></div>
-  <div class="grid cards">
-    <div class="card kpi blue"><div class="label">Sessões hoje</div><div class="num">${hj.length}</div><div class="sub">${hj.filter(s => s.local === "clinica").length} na clínica e ${hj.filter(s => s.local === "online").length} online</div></div>
-    <div class="card kpi"><div class="label">Sessões nesta semana</div><div class="num">${sem.length}</div><div class="sub">${sem.filter(s => s.status === "realizada").length} já realizadas</div></div>
-    <div class="card kpi"><div class="label">Recebido em ${MESES[t.getMonth()]}</div><div class="num">${brl(r.recebido)}</div><div class="sub">${brl(r.aReceber)} a receber</div></div>
-    <div class="card kpi"><div class="label">Recibos a emitir</div><div class="num">${rp.length}</div><div class="sub">no aplicativo Receita Saúde</div></div>
-    <div class="card kpi"><div class="label">Evoluções pendentes</div><div class="num">${ep.length}</div><div class="sub">sessões sem registro</div></div>
-    <div class="card kpi"><div class="label">Sala em ${MESES[t.getMonth()]}</div><div class="num">${r.horas} h</div><div class="sub">${brl(r.sala)} a pagar à clínica</div></div>
-    <div class="card kpi"><div class="label">Lista de espera</div><div class="num">${espera}</div><div class="sub">pessoas aguardando horário</div></div>
-  </div>
-  <div class="grid two section">
-    <div><h2>Hoje</h2><div class="list" style="margin-top:12px">${hj.length ? hj.map(s => `
-      <div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">${s.hora} ${esc(P(s.pid).nome)}</div><div class="s">${localTxt(s.local)}</div></div>${statusPill(s)}</div>`).join("") : '<p class="muted">Nenhuma sessão hoje.</p>'}</div></div>
-    <div><h2>Pendências</h2><div class="list" style="margin-top:12px">
-      ${ss.slice(-4).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Confirmar se a sessão aconteceu</div><div class="s">${esc(P(s.pid).nome)}, ${fmt(s.data)}, ${s.hora}</div></div><span class="pill warn">agenda</span></div>`).join("")}
-      ${ep.slice(-4).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Registrar evolução</div><div class="s">${esc(P(s.pid).nome)}, sessão de ${fmt(s.data)}</div></div><span class="pill warn">prontuário</span></div>`).join("")}
-      ${rp.slice(0, 3).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Emitir recibo</div><div class="s">${esc(P(s.pid).nome)}, ${fmt(s.data)}, ${brl(s.valor)}</div></div><span class="pill warn">Receita Saúde</span></div>`).join("")}
-      ${pp.slice(0, 3).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">Pagamento em aberto</div><div class="s">${esc(P(s.pid).nome)}, ${fmt(s.data)}, ${brl(s.valor)}</div></div><span class="pill bad">a receber</span></div>`).join("")}
-      ${!ss.length && !ep.length && !rp.length && !pp.length ? '<p class="muted">Nenhuma pendência. Tudo em dia.</p>' : ""}
-    </div></div>
-  </div>`;
+  <div class="head"><h1>${saud}${state.config.nome ? ", " + esc(state.config.nome.split(" ")[0]) : ""}<em>${DIAS[t.getDay()]}, ${fmtLong(ti)}</em></h1></div>
+  ${!state.config.configurado ? '<p class="note" style="margin:-8px 0 16px">Comece por Configurações, preenchendo o seu nome, o CRP e a cidade. Depois cadastre as pacientes.</p>' : ""}
+  <div class="tiles">${botoes.map(([k, nome, sub]) => `<a class="tile" href="#${k}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg><span class="t">${nome}</span><span class="s">${sub}</span></a>`).join("")}</div>`;
 };
 
 V.agenda = () => {
@@ -170,8 +187,8 @@ V.pacientes = () => {
   <div class="card tablewrap"><table class="resp">
     <thead><tr><th>Paciente</th><th>Formato</th><th>Horário</th><th class="r">Valor</th><th class="r">Em aberto</th><th>Situação</th></tr></thead>
     <tbody>${lista.map(p => {
-      const aberto = state.sessoes.filter(s => s.pid === p.id && conta(s) && !s.pago).reduce((a, s) => a + (s.valor || 0), 0);
-      return `<tr class="click" onclick="abrirPaciente('${p.id}')"><td><strong>${esc(p.nome)}</strong>${idadeDe(p) !== null && idadeDe(p) < 18 ? ' <span class="pill warn">menor</span>' : ""}${p.exemplo ? ' <span class="pill">exemplo</span>' : ""}</td><td>${localTxt(p.local)}</td><td>${p.dow !== null && p.dow !== "" && p.dow !== undefined ? `${DIAS[p.dow]}, ${esc(p.hora)}${p.freq === "quinzenal" ? " (quinzenal)" : ""}` : '<span class="muted">a definir</span>'}</td><td class="r">${brl(p.valor)}${p.social ? ' <span class="pill">social</span>' : ""}</td><td class="r">${aberto ? `<span class="pill bad">${brl(aberto)}</span>` : '<span class="muted">nada</span>'}</td><td>${pacPill(p.status)}</td></tr>`;
+      const aberto = abertoPaciente(p);
+      return `<tr class="click" onclick="abrirPaciente('${p.id}')"><td><strong>${esc(p.nome)}</strong>${idadeDe(p) !== null && idadeDe(p) < 18 ? ' <span class="pill warn">menor</span>' : ""}</td><td>${localTxt(p.local)}</td><td>${p.dow !== null && p.dow !== "" && p.dow !== undefined ? `${DIAS[p.dow]}, ${esc(p.hora)}${p.freq === "quinzenal" ? " (quinzenal)" : ""}` : '<span class="muted">a definir</span>'}</td><td class="r">${pacote(p) ? `${brl(valorPacote(p))} por mês <span class="pill">pacote</span>` : brl(p.valor)}${p.social ? ' <span class="pill">social</span>' : ""}</td><td class="r">${aberto ? `<span class="pill bad">${brl(aberto)}</span>` : '<span class="muted">nada</span>'}</td><td>${pacPill(p.status)}</td></tr>`;
     }).join("") || '<tr><td colspan="6" class="muted">Nenhum paciente nesta lista.</td></tr>'}</tbody>
   </table></div>`;
 };
@@ -180,7 +197,7 @@ function fichaPaciente(p) {
   const ss = state.sessoes.filter(s => s.pid === p.id);
   const passadas = ss.filter(s => s.status !== "agendada" || jaPassou(s)).slice().reverse();
   const prox = ss.find(s => s.status === "agendada" && !jaPassou(s));
-  const aberto = ss.filter(s => conta(s) && !s.pago);
+  const aberto = abertoPaciente(p);
   const docs = state.documentos.filter(d => d.pid === p.id);
   const temHorario = p.dow !== null && p.dow !== "" && p.dow !== undefined && p.hora;
   return `
@@ -193,7 +210,7 @@ function fichaPaciente(p) {
       <tr><th>E-mail</th><td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : '<span class="muted">não informado</span>'}</td></tr>
       <tr><th>CPF</th><td>${esc(p.cpf) || '<span class="pill warn">falta o CPF, obrigatório no recibo</span>'}</td></tr>
       <tr><th>Horário fixo</th><td>${temHorario ? `${DIAS[p.dow]}, ${esc(p.hora)}, ${p.freq}` : "a definir"}</td></tr>
-      <tr><th>Valor da sessão</th><td>${brl(p.valor)}${p.social ? " (valor social)" : ""}</td></tr>
+      <tr><th>Cobrança</th><td>${pacote(p) ? `pacote mensal de ${brl(valorPacote(p))}, com recibo mensal` : `por sessão, ${brl(p.valor)}`}${p.social ? " (valor social)" : ""}</td></tr>
       <tr><th>Início</th><td>${p.inicio ? fmtLong(p.inicio) : "ainda não começou"}</td></tr>
       <tr><th>Origem</th><td>${esc(p.origem) || '<span class="muted">não informada</span>'}</td></tr>
       <tr><th>Contato de emergência</th><td>${esc(p.emergencia) || '<span class="muted">não informado</span>'}</td></tr>
@@ -202,8 +219,8 @@ function fichaPaciente(p) {
     </table></div>
     <div class="card"><h2>Financeiro da paciente</h2>
       <div class="grid cards" style="margin-top:10px">
-        <div class="kpi"><div class="label">Em aberto</div><div class="num">${brl(aberto.reduce((a, s) => a + (s.valor || 0), 0))}</div><div class="sub">${aberto.length} sessões</div></div>
-        <div class="kpi"><div class="label">Recibos a emitir</div><div class="num">${ss.filter(s => conta(s) && s.pago && !s.recibo).length}</div><div class="sub">Receita Saúde</div></div>
+        <div class="kpi"><div class="label">Em aberto</div><div class="num">${brl(aberto)}</div><div class="sub">${pacote(p) ? "pacotes mensais" : "sessões feitas e não pagas"}</div></div>
+        <div class="kpi"><div class="label">Recibos a emitir</div><div class="num">${recibosPaciente(p)}</div><div class="sub">Receita Saúde</div></div>
       </div>
       <h3 style="margin-top:14px">Documentos emitidos</h3>
       ${docs.length ? `<table>${docs.map(d => `<tr><td>${esc(d.tipo)}</td><td class="r">${fmt(d.data)}</td></tr>`).join("")}</table>` : '<p class="muted">Nenhum documento emitido.</p>'}
@@ -225,45 +242,52 @@ function fichaPaciente(p) {
 }
 
 V.financeiro = () => {
-  const { y, m } = state.mes, r = resumoMes(y, m);
+  const { y, m } = state.mes, r = resumoMes(y, m), k = chaveMes(y, m);
   const linhas = r.ss.filter(s => conta(s) || s.status === "agendada");
+  const celPag = s => emPacote(s) ? '<span class="muted">no pacote mensal</span>' : s.status === "agendada" ? '<span class="muted">ainda não</span>' : s.pago ? '<span class="pill ok">pago</span>' : '<span class="pill bad">em aberto</span>';
   return `
   <div class="head"><h1>Financeiro<em>${MESES[m]} de ${y}</em></h1>
     <div class="row"><button class="btn ghost" onclick="mudaMes(-1)">Mês anterior</button><button class="btn ghost" onclick="mudaMes(1)">Próximo mês</button></div></div>
-  <div class="grid cards">
-    <div class="card kpi blue"><div class="label">Recebido</div><div class="num">${brl(r.recebido)}</div><div class="sub">entra no Carnê-Leão pelo recibo</div></div>
-    <div class="card kpi"><div class="label">A receber</div><div class="num">${brl(r.aReceber)}</div><div class="sub">sessões feitas e não pagas</div></div>
-    <div class="card kpi"><div class="label">Ainda agendado</div><div class="num">${brl(r.agendadas)}</div><div class="sub">sessões a confirmar ou futuras</div></div>
-    <div class="card kpi"><div class="label">Recibos a emitir</div><div class="num">${r.ss.filter(s => conta(s) && s.pago && !s.recibo).length}</div><div class="sub">Receita Saúde</div></div>
+  <div class="card tablewrap"><h2>Sessões do mês</h2>
+    <div class="rolagem"><table class="resp" style="margin-top:8px">
+    <thead><tr><th>Data</th><th>Paciente</th><th>Situação</th><th class="r">Valor</th><th>Pagamento</th><th>Recibo</th></tr></thead>
+    <tbody>${linhas.map(s => `<tr class="click" onclick="abrirSessao('${s.id}')"><td>${fmt(s.data)} ${s.hora}</td><td>${esc(P(s.pid).nome)}</td><td>${statusPill(s)}</td><td class="r">${emPacote(s) ? '<span class="muted">pacote</span>' : brl(s.valor)}</td><td>${celPag(s)}</td><td>${emPacote(s) ? '<span class="muted">no pacote</span>' : !conta(s) ? '<span class="muted">sem pagamento</span>' : reciboPill(s)}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">Nenhuma sessão neste mês.</td></tr>'}</tbody>
+  </table></div></div>
+  ${r.pac.length ? `<div class="section card tablewrap"><h2>Pacotes mensais<em>pagamento e recibo uma vez por mês</em></h2><table class="resp" style="margin-top:8px">
+    <thead><tr><th>Paciente</th><th class="r">Sessões no mês</th><th class="r">Valor do pacote</th><th>Pagamento</th><th>Recibo</th></tr></thead>
+    <tbody>${r.pac.map(x => `<tr class="click" onclick="abrirPacote('${x.pid}','${x.mes}')"><td>${esc(P(x.pid).nome)}</td><td class="r">${x.sessoes}</td><td class="r">${brl(x.valor)}</td><td>${x.pago ? '<span class="pill ok">pago</span>' : '<span class="pill bad">em aberto</span>'}</td><td>${reciboPill(x)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  <div class="section grid cards">
+    <div class="card kpi blue"><div class="label">Recebido no mês</div><div class="num">${brl(r.recebido)}</div><div class="sub">sessões e pacotes pagos</div></div>
+    <div class="card kpi"><div class="label">Ainda vai receber</div><div class="num">${brl(r.aindaReceber)}</div><div class="sub">${brl(r.emAberto)} em aberto e ${brl(r.agendadas)} de sessões agendadas</div></div>
+    <div class="card kpi"><div class="label">Despesas do mês</div><div class="num">${brl(r.despesas)}</div><div class="sub">${r.desp.length} lançamentos</div></div>
+    <div class="card kpi"><div class="label">Sobrou</div><div class="num">${brl(r.sobra)}</div><div class="sub">recebido menos despesas</div></div>
   </div>
-  <div class="grid two section">
-    <div class="card"><h2>Resultado do mês</h2><table style="margin-top:8px">
-      <thead><tr><th>Conta</th><th class="r">Valor</th></tr></thead>
-      <tbody>
-        <tr><td>Recebido das pacientes</td><td class="r">${brl(r.recebido)}</td></tr>
-        <tr><td>Sala da clínica (${r.horas} h × ${brl(state.config.valorHoraSala)})</td><td class="r">− ${brl(r.sala)}</td></tr>
-        ${(state.config.despesas || []).map(d => `<tr><td>${esc(d.item)}</td><td class="r">− ${brl(d.valor)}</td></tr>`).join("")}
-      </tbody>
-      <tfoot><tr><td>Sobra antes do imposto</td><td class="r">${brl(r.resultado)}</td></tr></tfoot>
-    </table><p class="note">O imposto do Carnê-Leão e o INSS de autônoma não estão nesta conta. As despesas fixas são editadas em Configurações.</p></div>
-    <div class="card"><h2>Receita Saúde</h2>
-      <p>Como pessoa física, cada pagamento recebido precisa de recibo emitido no aplicativo Receita Saúde, com o CPF da paciente e o número do CRP. O recibo entra no Carnê-Leão e na declaração da paciente.</p>
-      <p class="note">O sistema não emite o recibo. Ele mostra o que falta emitir e guarda a marcação de que já foi feito.</p>
-      <div class="list" style="margin-top:10px">${recibosPend().slice(0, 8).map(s => `<div class="item" onclick="abrirSessao('${s.id}')"><div><div class="t">${esc(P(s.pid).nome)}</div><div class="s">${fmt(s.data)}, ${brl(s.valor)}</div></div><button class="btn sm" onclick="event.stopPropagation();marcarRecibo('${s.id}')">Marcar como emitido</button></div>`).join("") || '<p class="muted">Todos os recibos estão em dia.</p>'}</div>
-    </div>
+  <div class="section card tablewrap"><h2>Despesas de ${MESES[m]}</h2><table class="resp" style="margin-top:8px">
+    <thead><tr><th>Pagamento</th><th>Despesa</th><th>Tipo</th><th class="r">Valor</th><th></th></tr></thead>
+    <tbody>${r.desp.map(d => `<tr><td>${d.tipo === "mes" ? (d.data ? dataBR(d.data) : '<span class="muted">sem data</span>') : `<label class="dia">dia <input type="number" min="1" max="31" value="${esc(d.dia)}" aria-label="Dia de pagamento de ${esc(d.item)}" onchange="${d.tipo === "sala" ? "salvarDiaSala(this.value)" : `salvarDiaFixa(${d.i},this.value)`}"></label>`}</td><td>${esc(d.item)}</td><td>${d.tipo === "fixa" ? '<span class="pill">fixa, todo mês</span>' : d.tipo === "sala" ? '<span class="pill">sala, pelas horas</span>' : '<span class="pill">só neste mês</span>'}</td><td class="r">${brl(d.valor)}</td><td class="r">${d.tipo === "fixa" ? `<button class="x" onclick="removerDespesa(${d.i})">excluir</button>` : d.tipo === "mes" ? `<button class="x" onclick="apagarItem('despesas','${d.id}')">excluir</button>` : ""}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma despesa lançada neste mês.</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="3">Total</td><td class="r">${brl(r.despesas)}</td><td></td></tr></tfoot>
+  </table>
+  <div class="grid two" style="margin-top:16px">
+    <form class="form" onsubmit="event.preventDefault();novaDespesaMes('${k}')"><div class="full"><h3>Despesa deste mês</h3></div>
+      <div class="full"><label for="dm-i">Despesa</label><input id="dm-i" required placeholder="Curso, material, conserto"></div>
+      <div><label for="dm-v">Valor</label><input id="dm-v" type="number" min="0" step="0.01" required></div>
+      <div><label for="dm-d">Data de pagamento</label><input id="dm-d" type="date" required value="${k === hojeIso().slice(0, 7) ? hojeIso() : k + "-01"}"></div>
+      <div class="full"><button class="btn sm" type="submit">Lançar despesa</button></div></form>
+    <form class="form" onsubmit="event.preventDefault();novaDespesa()"><div class="full"><h3>Despesa fixa, todo mês</h3></div>
+      <div class="full"><label for="dp-i">Despesa</label><input id="dp-i" required placeholder="Supervisão, plataforma de vídeo"></div>
+      <div><label for="dp-v">Valor mensal</label><input id="dp-v" type="number" min="0" step="0.01" required></div>
+      <div><label for="dp-d">Dia de pagamento</label><input id="dp-d" type="number" min="1" max="31" required></div>
+      <div class="full"><button class="btn sm" type="submit">Adicionar despesa fixa</button></div></form>
   </div>
-  <div class="section card tablewrap"><h2>Sessões do mês</h2><table class="resp" style="margin-top:8px">
-    <thead><tr><th>Data</th><th>Paciente</th><th>Formato</th><th>Situação</th><th class="r">Valor</th><th>Pagamento</th><th>Recibo</th></tr></thead>
-    <tbody>${linhas.map(s => `<tr class="click" onclick="abrirSessao('${s.id}')"><td>${fmt(s.data)} ${s.hora}</td><td>${esc(P(s.pid).nome)}</td><td>${localTxt(s.local)}</td><td>${statusPill(s)}</td><td class="r">${brl(s.valor)}</td><td>${s.status === "agendada" ? '<span class="muted">ainda não</span>' : s.pago ? '<span class="pill ok">pago</span>' : '<span class="pill bad">em aberto</span>'}</td><td>${!conta(s) || !s.pago ? '<span class="muted">sem pagamento</span>' : s.recibo ? '<span class="pill ok">emitido</span>' : '<span class="pill warn">a emitir</span>'}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">Nenhuma sessão neste mês.</td></tr>'}</tbody>
-  </table></div>`;
+  <p class="note">A sala da clínica entra sozinha, pelas horas usadas no mês. O imposto do Carnê-Leão e o INSS de autônoma não estão nesta conta.</p></div>`;
 };
 
-V.clinica = () => {
+function secaoSala() {
   const { y, m } = state.mes, r = resumoMes(y, m), porDia = {};
   r.ss.filter(ocupaSala).forEach(s => { (porDia[s.data] ??= []).push(s); });
   const dias = Object.keys(porDia).sort(), vh = state.config.valorHoraSala || 0;
   return `
-  <div class="head"><h1>Sala da clínica<em>horas usadas em ${MESES[m]} de ${y}</em></h1>
+  <div class="head" style="margin-top:34px"><h1>Sala da clínica<em>horas usadas em ${MESES[m]} de ${y}</em></h1>
     <div class="row"><button class="btn ghost" onclick="mudaMes(-1)">Mês anterior</button><button class="btn ghost" onclick="mudaMes(1)">Próximo mês</button></div></div>
   <div class="grid cards">
     <div class="card kpi blue"><div class="label">Horas de sala</div><div class="num">${r.horas} h</div><div class="sub">${dias.length} dias na clínica</div></div>
@@ -276,7 +300,7 @@ V.clinica = () => {
     <tbody>${dias.map(d => `<tr><td>${DIAS[parse(d).getDay()]}, ${fmt(d)}</td><td>${porDia[d].map(s => `${s.hora} ${esc(P(s.pid).nome.split(" ")[0])}${s.status === "falta" ? " (falta)" : ""}${s.status === "agendada" ? " (agendada)" : ""}`).join(", ")}</td><td class="r">${porDia[d].length}</td><td class="r">${brl(vh)}</td><td class="r">${brl(porDia[d].length * vh)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nenhuma sessão presencial neste mês.</td></tr>'}</tbody>
     <tfoot><tr><td colspan="2">Total do mês</td><td class="r">${r.horas}</td><td></td><td class="r">${brl(r.sala)}</td></tr></tfoot>
   </table><p class="note">Cada sessão presencial ocupa 1 hora de sala. A falta da paciente continua contando, porque a sala ficou reservada; a sessão cancelada sai da conta.</p></div>`;
-};
+}
 
 V.documentos = () => {
   const modelos = [
@@ -296,15 +320,16 @@ V.documentos = () => {
   <p class="note">Os outros modelos entram nas próximas versões. Por enquanto, quando emitir um deles fora do sistema, registre a emissão para manter o histórico.</p>
   <div class="section card tablewrap"><h2>Emitidos</h2><table class="resp" style="margin-top:8px">
     <thead><tr><th>Data</th><th>Documento</th><th>Paciente</th><th></th></tr></thead>
-    <tbody>${state.documentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(d => `<tr><td>${fmt(d.data)}</td><td>${esc(d.tipo)}</td><td>${esc(P(d.pid).nome)}</td><td class="r"><button class="x" onclick="apagarItem('documentos','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum documento emitido.</td></tr>'}</tbody></table></div>`;
+    <tbody>${state.documentos.slice().sort((a, b) => b.data.localeCompare(a.data)).map(d => `<tr><td>${fmt(d.data)}</td><td>${esc(d.tipo)}</td><td>${esc(P(d.pid).nome)}</td><td class="r"><button class="x" onclick="apagarItem('documentos','${d.id}')">excluir</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Nenhum documento emitido.</td></tr>'}</tbody></table></div>
+  ${secaoSala()}`;
 };
 
 V.configuracoes = () => {
   const c = state.config, d = diasSemBackup();
   const nEx = state.pacientes.filter(p => p.exemplo).length;
   return `
-  <div class="head"><h1>Configurações<em>seus dados, despesas fixas e cópias de segurança</em></h1></div>
-  <div class="grid two">
+  <div class="head"><h1>Configurações<em>seus dados e cópias de segurança</em></h1></div>
+  <div>
     <div class="card"><h2>Seus dados</h2>
       <form class="form" style="margin-top:10px" onsubmit="event.preventDefault();salvarPerfil()">
         <div class="full"><label for="cf-n">Nome profissional</label><input id="cf-n" value="${esc(c.nome)}"></div>
@@ -312,12 +337,6 @@ V.configuracoes = () => {
         <div><label for="cf-ci">Cidade dos documentos</label><input id="cf-ci" value="${esc(c.cidade)}"></div>
         <div><label for="cf-v">Valor da hora da sala</label><input id="cf-v" type="number" min="0" value="${c.valorHoraSala}"></div>
         <div class="full"><button class="btn" type="submit">Salvar</button></div></form></div>
-    <div class="card"><h2>Despesas fixas do mês</h2>
-      <table style="margin-top:8px"><tbody>${(c.despesas || []).map((x, i) => `<tr><td>${esc(x.item)}</td><td class="r">${brl(x.valor)}</td><td class="r"><button class="x" onclick="removerDespesa(${i})">excluir</button></td></tr>`).join("") || '<tr><td class="muted">Nenhuma despesa cadastrada.</td></tr>'}</tbody></table>
-      <form class="form" style="margin-top:12px" onsubmit="event.preventDefault();novaDespesa()">
-        <div><label for="dp-i">Despesa</label><input id="dp-i" required placeholder="Supervisão, plataforma de vídeo"></div>
-        <div><label for="dp-v">Valor mensal</label><input id="dp-v" type="number" min="0" step="0.01" required></div>
-        <div class="full"><button class="btn sm" type="submit">Adicionar despesa</button></div></form></div>
   </div>
   <div class="section card"><h2>Cópia de segurança e exportação</h2>
     <p>${d === null ? "Nenhuma cópia baixada até agora." : `Última cópia baixada em ${fmtLong(c.ultimoBackup)}, há ${d} dias.`} O arquivo completo serve para restaurar tudo no sistema; as planilhas abrem no Excel e no Google Planilhas.</p>
@@ -357,7 +376,7 @@ V.login = () => state.modoLogin === "criar" ? `
   </div></div>`;
 
 /* ================= render ================= */
-const ROTAS = ["painel", "agenda", "pacientes", "financeiro", "clinica", "documentos", "configuracoes"];
+const ROTAS = ["painel", "pacientes", "agenda", "financeiro", "documentos", "configuracoes"];
 function render() {
   const app = $("app"), tabs = $("tabs");
   if (!state.user) { tabs.style.display = "none"; app.innerHTML = V.login(); return; }
@@ -366,7 +385,7 @@ function render() {
   $("nomeTopo").textContent = state.config.nome || "Consultório";
   $("crpTopo").textContent = state.config.crp ? `psicóloga, CRP ${state.config.crp}` : "psicóloga";
   if (state.carregado.size < COLECOES.length + 1) { app.innerHTML = '<div class="loading">Carregando seus dados…</div>'; return; }
-  const h = (location.hash || "#painel").slice(1), rota = ROTAS.includes(h) ? h : "painel";
+  const h = (location.hash || "#painel").slice(1), rota = h === "clinica" ? "documentos" : ROTAS.includes(h) ? h : "painel";
   tabs.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + rota));
   const foco = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   app.innerHTML = V[rota]();
@@ -451,14 +470,36 @@ function abrirSessao(id) {
     <label>Situação da sessão</label>
     <div class="chips" style="margin-bottom:12px">${["agendada", "realizada", "falta", "cancelada"].map(st => `<button class="chip ${s.status === st ? "on" : ""}" onclick="setStatus('${id}','${st}')">${st}</button>`).join("")}</div>
     ${s.status === "falta" ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" ${s.cobrada ? "checked" : ""} onchange="setCampo('${id}','cobrada',this.checked)"> Falta cobrada, conforme o contrato</label>` : ""}
-    ${conta(s) ? `<div class="row" style="margin-bottom:12px">
-      <label class="check"><input type="checkbox" ${s.pago ? "checked" : ""} onchange="setCampo('${id}','pago',this.checked)"> Pagamento recebido (${brl(s.valor)})</label>
-      <label class="check"><input type="checkbox" ${s.recibo ? "checked" : ""} ${s.pago ? "" : "disabled"} onchange="setCampo('${id}','recibo',this.checked)"> Recibo emitido no Receita Saúde</label></div>` : ""}
+    ${conta(s) && pacote(p) ? `<div class="lock" style="margin-bottom:12px">Esta paciente paga por pacote mensal. O pagamento e o recibo ficam no pacote de ${nomeMes(s.data.slice(0, 7))}. <button class="btn sm ghost" onclick="abrirPacote('${p.id}','${s.data.slice(0, 7)}')">Abrir o pacote do mês</button></div>` : ""}
+    ${conta(s) && !pacote(p) ? `<label class="check" style="margin-bottom:12px"><input type="checkbox" ${s.pago ? "checked" : ""} onchange="setCampo('${id}','pago',this.checked)"> Pagamento recebido (${brl(s.valor)})</label>
+      ${chipsRecibo(s, `setRecibo('${id}',`)}` : ""}
     ${s.status === "realizada" ? `<label for="evo">Evolução da sessão (registro documental)</label><textarea id="evo">${esc(s.evolucao)}</textarea>
       <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="salvarEvo('${id}')">Salvar evolução</button></div>` : ""}
     <p class="note">A paciente tem acesso integral ao que for registrado no prontuário.</p>
     <div class="row" style="justify-content:space-between;margin-top:8px"><button class="x" onclick="formSessao('${id}')">Mudar data, horário ou valor</button><button class="x" onclick="excluirSessao('${id}')">Excluir sessão</button></div>`);
 }
+function chipsRecibo(x, fn) {
+  const atual = x.semRecibo ? "nao" : x.recibo ? "sim" : "pendente";
+  return `<label>Recibo no Receita Saúde</label><div class="chips" style="margin-bottom:12px">${[["pendente", "A emitir"], ["sim", "Emitido"], ["nao", "Não precisa"]].map(([v, t]) => `<button class="chip ${atual === v ? "on" : ""}" onclick="${fn}'${v}')">${t}</button>`).join("")}</div>`;
+}
+function setRecibo(id, v) { const patch = { recibo: v === "sim", semRecibo: v === "nao" }; Object.assign(S(id), patch); alterar("sessoes", id, patch); render(); abrirSessao(id); }
+function abrirPacote(pid, mes) {
+  const p = P(pid), [y, m] = mes.split("-").map(Number);
+  const x = pacotesDoMes(y, m - 1).find(z => z.pid === pid) || { id: `${pid}_${mes}`, pid, mes, sessoes: 0, valor: valorPacote(p), pago: false, recibo: false, semRecibo: false };
+  abrir(`<div class="head"><h2>${esc(p.nome)}<em>pacote mensal de ${nomeMes(mes)}</em></h2><button class="btn ghost sm" onclick="fechar()">Fechar</button></div>
+    <p>${x.sessoes} sessões neste mês.</p>
+    <div class="form" style="margin-bottom:12px"><div><label for="pc-v">Valor do pacote</label><input id="pc-v" type="number" min="0" step="0.01" value="${x.valor}" onchange="setPacote('${pid}','${mes}',{valor:Number(this.value)||0})"></div></div>
+    <label class="check" style="margin-bottom:12px"><input type="checkbox" ${x.pago ? "checked" : ""} onchange="setPacote('${pid}','${mes}',{pago:this.checked})"> Pagamento do mês recebido</label>
+    ${chipsRecibo(x, `setPacoteRecibo('${pid}','${mes}',`)}`);
+}
+function setPacote(pid, mes, patch) {
+  const id = `${pid}_${mes}`, atual = state.mensalidades.find(z => z.id === id);
+  const base = atual ? {} : { pid, mes, valor: valorPacote(P(pid)), pago: false, recibo: false, semRecibo: false };
+  const dados = { ...base, ...patch };
+  if (atual) Object.assign(atual, dados); else state.mensalidades.push({ id, ...dados });
+  gravar("mensalidades", id, dados); render(); abrirPacote(pid, mes);
+}
+function setPacoteRecibo(pid, mes, v) { setPacote(pid, mes, { recibo: v === "sim", semRecibo: v === "nao" }); }
 function setStatus(id, st) {
   const s = S(id), patch = { status: st };
   if (!(st === "realizada" || (st === "falta" && s.cobrada))) { patch.pago = false; patch.recibo = false; }
@@ -471,7 +512,6 @@ function setCampo(id, k, v) {
   Object.assign(s, patch); alterar("sessoes", id, patch); render(); abrirSessao(id);
 }
 function salvarEvo(id) { const t = $("evo").value; S(id).evolucao = t; alterar("sessoes", id, { evolucao: t }); fechar(); render(); toast("Evolução registrada no prontuário."); }
-function marcarRecibo(id) { S(id).recibo = true; alterar("sessoes", id, { recibo: true }); render(); toast("Recibo marcado como emitido."); }
 function excluirSessao(id) {
   const s = S(id);
   confirmar(`Excluir a sessão de ${esc(P(s.pid).nome)} do dia ${fmt(s.data)}?${s.evolucao ? " A evolução registrada nela também será apagada." : ""}`, "Excluir", () => { apagar("sessoes", id); toast("Sessão excluída."); }, true);
@@ -535,6 +575,8 @@ function formPaciente(id) {
     <div><label for="np-f">Frequência</label><select id="np-f">${opt("semanal", "semanal", p.freq)}${opt("quinzenal", "quinzenal", p.freq)}</select></div>
     <div><label for="np-v">Valor da sessão</label><input id="np-v" type="number" min="0" step="0.01" value="${p.valor ?? ""}"></div>
     <div><label class="check" style="margin-top:26px"><input type="checkbox" id="np-so" ${p.social ? "checked" : ""}> Valor social</label></div>
+    <div><label for="np-cb">Forma de cobrança</label><select id="np-cb">${opt("sessao", "por sessão", p.cobranca || "sessao")}${opt("mensal", "pacote mensal", p.cobranca || "sessao")}</select></div>
+    <div><label for="np-vm">Valor do pacote mensal</label><input id="np-vm" type="number" min="0" step="0.01" value="${p.valorMensal || ""}" placeholder="só para pacote mensal"></div>
     <div><label for="np-in">Início do atendimento</label><input id="np-in" type="date" value="${esc(p.inicio)}"></div>
     <div><label for="np-o">Como chegou</label><input id="np-o" value="${esc(p.origem)}" placeholder="Instagram, indicação"></div>
     <div><label for="np-t">Telefone</label><input id="np-t" type="tel" autocomplete="off" value="${esc(p.telefone)}" placeholder="(21) 99999-9999"></div>
@@ -550,7 +592,7 @@ function formPaciente(id) {
 function salvarPaciente(id) {
   const dados = {
     nome: val("np-n"), nascimento: val("np-nasc"), idade: null, telefone: val("np-t"), email: val("np-em"), cpf: val("np-c"), status: val("np-s"), local: val("np-l"),
-    dow: $("np-d").value === "" ? null : Number($("np-d").value), hora: val("np-h"), freq: val("np-f"), valor: num("np-v"), social: $("np-so").checked,
+    dow: $("np-d").value === "" ? null : Number($("np-d").value), hora: val("np-h"), freq: val("np-f"), valor: num("np-v"), social: $("np-so").checked, cobranca: val("np-cb"), valorMensal: num("np-vm"),
     inicio: val("np-in"), origem: val("np-o"), emergencia: val("np-e"), responsavel: val("np-r"), demanda: $("np-de").value, objetivos: $("np-ob").value, encerramento: $("np-en").value
   };
   const pid = id || novoId("pacientes");
@@ -561,7 +603,7 @@ function salvarPaciente(id) {
 function excluirPaciente(id) {
   const p = P(id), n = state.sessoes.filter(s => s.pid === id).length;
   confirmar(`Excluir ${esc(p.nome)} e as ${n} sessões dela, com as evoluções registradas? O prontuário precisa ser guardado pelo prazo do CFP; baixe uma cópia em Configurações antes, se ainda não baixou.`, "Excluir definitivamente", async () => {
-    try { await gravarEmLote([...state.sessoes.filter(s => s.pid === id).map(s => ({ tipo: "del", col: "sessoes", id: s.id })), ...state.documentos.filter(d => d.pid === id).map(d => ({ tipo: "del", col: "documentos", id: d.id })), { tipo: "del", col: "pacientes", id }]); state.paciente = null; render(); toast("Paciente excluída."); } catch (e) { falha(e); }
+    try { await gravarEmLote([...state.sessoes.filter(s => s.pid === id).map(s => ({ tipo: "del", col: "sessoes", id: s.id })), ...state.documentos.filter(d => d.pid === id).map(d => ({ tipo: "del", col: "documentos", id: d.id })), ...state.mensalidades.filter(x => x.pid === id).map(x => ({ tipo: "del", col: "mensalidades", id: x.id })), { tipo: "del", col: "pacientes", id }]); state.paciente = null; render(); toast("Paciente excluída."); } catch (e) { falha(e); }
   }, true);
 }
 
@@ -602,8 +644,11 @@ function novaSupervisao() { gravar("supervisoes", novoId("supervisoes"), { data:
 function novaFormacao() { gravar("formacoes", novoId("formacoes"), { curso: val("fo-c"), horas: num("fo-h"), situacao: val("fo-s") }); }
 function salvarPerfil() { gravarConfig({ nome: val("cf-n"), crp: val("cf-c"), cidade: val("cf-ci"), valorHoraSala: num("cf-v"), configurado: true }); toast("Dados salvos."); }
 function salvarValorHora(v) { gravarConfig({ valorHoraSala: Number(v) || 0 }); }
-function novaDespesa() { gravarConfig({ despesas: [...(state.config.despesas || []), { item: val("dp-i"), valor: num("dp-v") }] }); }
-function removerDespesa(i) { const d = [...(state.config.despesas || [])]; d.splice(i, 1); gravarConfig({ despesas: d }); }
+function novaDespesa() { gravarConfig({ despesas: [...(state.config.despesas || []), { item: val("dp-i"), valor: num("dp-v"), dia: String(num("dp-d") || "") }] }); toast("Despesa fixa adicionada."); }
+function novaDespesaMes(k) { gravar("despesas", novoId("despesas"), { mes: val("dm-d").slice(0, 7) || k, item: val("dm-i"), valor: num("dm-v"), data: val("dm-d") }); toast("Despesa lançada."); }
+function salvarDiaFixa(i, v) { const d = [...(state.config.despesas || [])]; d[i] = { ...d[i], dia: String(Number(v) || "") }; gravarConfig({ despesas: d }); }
+function salvarDiaSala(v) { gravarConfig({ diaSala: String(Number(v) || "") }); }
+function removerDespesa(i) { confirmar(`Excluir a despesa fixa ${esc((state.config.despesas || [])[i]?.item)} de todos os meses?`, "Excluir", () => { const d = [...(state.config.despesas || [])]; d.splice(i, 1); gravarConfig({ despesas: d }); }, true); }
 
 /* ================= exportação, cópia e restauração ================= */
 function baixar(nome, conteudo, tipo) {
@@ -623,11 +668,11 @@ function exportarCSV(tipo) {
   const c = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
   let linhas;
   if (tipo === "pacientes") {
-    linhas = [["Nome", "Data de nascimento", "Idade", "Telefone", "E-mail", "CPF", "Situação", "Formato", "Dia fixo", "Horário", "Frequência", "Valor", "Valor social", "Início", "Origem", "Contato de emergência", "Responsável legal", "Demanda", "Objetivos", "Encerramento"],
-      ...state.pacientes.map(p => [p.nome, dataBR(p.nascimento), idadeDe(p) ?? "", p.telefone, p.email, p.cpf, p.status, localTxt(p.local), p.dow !== null && p.dow !== undefined && p.dow !== "" ? DIAS[p.dow] : "", p.hora, p.freq, String(p.valor).replace(".", ","), p.social ? "sim" : "não", p.inicio, p.origem, p.emergencia, p.responsavel, p.demanda, p.objetivos, p.encerramento])];
+    linhas = [["Nome", "Data de nascimento", "Idade", "Telefone", "E-mail", "CPF", "Situação", "Formato", "Dia fixo", "Horário", "Frequência", "Valor da sessão", "Cobrança", "Valor do pacote mensal", "Valor social", "Início", "Origem", "Contato de emergência", "Responsável legal", "Demanda", "Objetivos", "Encerramento"],
+      ...state.pacientes.map(p => [p.nome, dataBR(p.nascimento), idadeDe(p) ?? "", p.telefone, p.email, p.cpf, p.status, localTxt(p.local), p.dow !== null && p.dow !== undefined && p.dow !== "" ? DIAS[p.dow] : "", p.hora, p.freq, String(p.valor).replace(".", ","), pacote(p) ? "pacote mensal" : "por sessão", pacote(p) ? String(valorPacote(p)).replace(".", ",") : "", p.social ? "sim" : "não", p.inicio, p.origem, p.emergencia, p.responsavel, p.demanda, p.objetivos, p.encerramento])];
   } else {
     linhas = [["Data", "Horário", "Paciente", "Formato", "Situação", "Falta cobrada", "Valor", "Pago", "Recibo emitido", "Evolução"],
-      ...state.sessoes.map(s => [fmt(s.data) + "/" + s.data.slice(0, 4), s.hora, P(s.pid).nome, localTxt(s.local), s.status, s.cobrada ? "sim" : "não", String(s.valor).replace(".", ","), s.pago ? "sim" : "não", s.recibo ? "sim" : "não", s.evolucao])];
+      ...state.sessoes.map(s => [fmt(s.data) + "/" + s.data.slice(0, 4), s.hora, P(s.pid).nome, localTxt(s.local), s.status, s.cobrada ? "sim" : "não", String(s.valor).replace(".", ","), emPacote(s) ? "no pacote mensal" : s.pago ? "sim" : "não", emPacote(s) ? "no pacote mensal" : s.semRecibo ? "não precisa" : s.recibo ? "sim" : "não", s.evolucao])];
   }
   baixar(`Consultório ${tipo === "pacientes" ? "pacientes" : "sessões"} ${hojeIso()}.csv`, "﻿" + linhas.map(l => l.map(c).join(";")).join("\r\n"), "text/csv;charset=utf-8");
   toast("Planilha baixada.");
@@ -659,7 +704,7 @@ async function carregarExemplos() {
     ["Rafael Monteiro", 41, "clinica", 3, "18:00", "semanal", 250, "Luto recente pela perda do pai.", "Acolher o processo de luto e reorganizar a rotina."],
     ["Camila Rezende", 29, "online", 1, "19:00", "semanal", 220, "Autocrítica intensa.", "Trabalhar autoestima e flexibilizar padrões de exigência."],
     ["Beatriz Lacerda", 16, "clinica", 5, "16:00", "semanal", 250, "Ansiedade em provas e isolamento social.", "Desenvolver recursos para lidar com a ansiedade escolar."],
-    ["Luísa Pimentel", 38, "online", 4, "07:00", "semanal", 160, "Esgotamento na conciliação entre maternidade e trabalho.", "Reconhecer limites e redistribuir responsabilidades."],
+    ["Luísa Pimentel", 38, "online", 4, "07:00", "semanal", 150, "Esgotamento na conciliação entre maternidade e trabalho.", "Reconhecer limites e redistribuir responsabilidades."],
     ["Thiago Vasconcelos", 33, "online", 2, "20:00", "semanal", 220, "Conflitos no relacionamento afetivo.", "Compreender padrões relacionais."],
     ["Patrícia Nogueira", 45, "clinica", 3, "19:00", "semanal", 250, "Episódios depressivos, em acompanhamento psiquiátrico.", "Fortalecer rotina e rede de apoio."],
     ["Juliana Fontes", 27, "online", 1, "08:00", "quinzenal", 220, "Insegurança na transição de carreira.", "Clarear valores e tomar decisões com mais segurança."],
@@ -670,26 +715,28 @@ async function carregarExemplos() {
   const ops = [];
   base.forEach(([nome, idade, local, dow, hora, freq, valor, demanda, objetivos]) => {
     const pid = novoId("pacientes");
-    ops.push({ tipo: "set", col: "pacientes", id: pid, dados: { nome: nome + " (exemplo)", nascimento: iso(new Date(t.getFullYear() - idade, (idade * 7) % 12, 1 + (idade * 3) % 27)), telefone: "(21) 99" + String(100 + idade).slice(-3) + "-" + String(4000 + idade * 37).slice(-4), email: nome.split(" ")[0].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() + "@exemplo.com", cpf: "", status: "atendimento", local, dow, hora, freq, valor, social: valor < 200, inicio: iso(addDays(t, -70)), origem: "Exemplo", emergencia: "", responsavel: idade < 18 ? "Mãe, autorização assinada" : "", demanda, objetivos, encerramento: "", exemplo: true } });
+    ops.push({ tipo: "set", col: "pacientes", id: pid, dados: { nome, nascimento: iso(new Date(t.getFullYear() - idade, (idade * 7) % 12, 1 + (idade * 3) % 27)), telefone: "(21) 99" + String(100 + idade).slice(-3) + "-" + String(4000 + idade * 37).slice(-4), email: nome.split(" ")[0].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() + "@exemplo.com", cpf: "", status: "atendimento", local, dow, hora, freq, valor, social: valor < 200, cobranca: ["Luísa", "Eduardo"].includes(nome.split(" ")[0]) ? "mensal" : "sessao", valorMensal: nome.startsWith("Luísa") ? 560 : nome.startsWith("Eduardo") ? 900 : 0, inicio: iso(addDays(t, -70)), origem: "Exemplo", emergencia: "", responsavel: idade < 18 ? "Mãe, autorização assinada" : "", demanda, objetivos, encerramento: "", exemplo: true } });
     let d = addDays(t, -56); while (d.getDay() !== dow) d = addDays(d, 1);
     for (; d <= addDays(t, 28); d = addDays(d, freq === "quinzenal" ? 14 : 7)) {
       const ds = iso(d), passado = ds < iso(t);
       let status = "agendada", cobrada = false, pago = false, recibo = false, evolucao = "";
       if (passado) { const r = rnd(); status = r < 0.08 ? "falta" : "realizada"; cobrada = status === "falta" && rnd() < 0.5; if (status === "realizada" || cobrada) { pago = rnd() < 0.85; recibo = pago && rnd() < 0.8; } if (status === "realizada") evolucao = rnd() < 0.85 ? evos[Math.floor(rnd() * evos.length)] : ""; }
-      ops.push({ tipo: "set", col: "sessoes", id: novoId("sessoes"), dados: { pid, data: ds, hora, local, valor, status, cobrada, pago, recibo, evolucao, exemplo: true } });
+      ops.push({ tipo: "set", col: "sessoes", id: novoId("sessoes"), dados: { pid, data: ds, hora, local, valor, status, cobrada, pago, recibo, semRecibo: !recibo && pago && rnd() < 0.3, evolucao, exemplo: true } });
     }
+    if (["Luísa", "Eduardo"].includes(nome.split(" ")[0])) [-2, -1].forEach(n => { const d = new Date(t.getFullYear(), t.getMonth() + n, 1), k = chaveMes(d.getFullYear(), d.getMonth()); ops.push({ tipo: "set", col: "mensalidades", id: `${pid}_${k}`, dados: { pid, mes: k, valor: nome.startsWith("Luísa") ? 560 : 900, pago: true, recibo: n === -2, semRecibo: false, exemplo: true } }); });
   });
+  ops.push({ tipo: "set", col: "despesas", id: novoId("despesas"), dados: { mes: chaveMes(t.getFullYear(), t.getMonth()), item: "Livro de técnicas de TCC", valor: 180, data: iso(new Date(t.getFullYear(), t.getMonth(), 5)), exemplo: true } });
   try { toast("Carregando os exemplos…"); await gravarEmLote(ops); toast("Dados de exemplo carregados."); location.hash = "painel"; } catch (e) { falha(e); }
 }
 function apagarExemplos() {
   confirmar("Apagar todas as pacientes e sessões marcadas como exemplo? Os seus dados reais não são tocados.", "Apagar exemplos", async () => {
     const ids = new Set(state.pacientes.filter(p => p.exemplo).map(p => p.id));
-    const ops = [...state.sessoes.filter(s => s.exemplo || ids.has(s.pid)).map(s => ({ tipo: "del", col: "sessoes", id: s.id })), ...state.documentos.filter(d => ids.has(d.pid)).map(d => ({ tipo: "del", col: "documentos", id: d.id })), ...[...ids].map(id => ({ tipo: "del", col: "pacientes", id }))];
+    const ops = [...state.sessoes.filter(s => s.exemplo || ids.has(s.pid)).map(s => ({ tipo: "del", col: "sessoes", id: s.id })), ...state.mensalidades.filter(x => x.exemplo || ids.has(x.pid)).map(x => ({ tipo: "del", col: "mensalidades", id: x.id })), ...state.despesas.filter(x => x.exemplo).map(x => ({ tipo: "del", col: "despesas", id: x.id })), ...state.documentos.filter(d => ids.has(d.pid)).map(d => ({ tipo: "del", col: "documentos", id: d.id })), ...[...ids].map(id => ({ tipo: "del", col: "pacientes", id }))];
     try { await gravarEmLote(ops); toast("Exemplos apagados."); } catch (e) { falha(e); }
   }, true);
 }
 
 /* ================= funções usadas no HTML ================= */
-Object.assign(window, { $, entrar, criarConta, modoLogin, esqueci, trocarSenha, sair, mudaSemana, mudaMes, setFiltro, buscar, abrirPaciente, voltarLista, fechar, abrirSessao, setStatus, setCampo, salvarEvo, marcarRecibo, excluirSessao, formSessao, salvarSessao, formGerar, gerarSessoes, formPaciente, salvarPaciente, excluirPaciente, formDeclaracao, textoDeclaracao, copiarDeclaracao, registrarDeclaracao, registrarDocManual, salvarDocManual, apagarItem, novaSupervisao, novaFormacao, salvarPerfil, salvarValorHora, novaDespesa, removerDespesa, exportarJSON, exportarCSV, importarJSON, carregarExemplos, apagarExemplos });
+Object.assign(window, { $, entrar, criarConta, modoLogin, esqueci, trocarSenha, sair, mudaSemana, mudaMes, setFiltro, buscar, abrirPaciente, voltarLista, fechar, abrirSessao, setStatus, setCampo, setRecibo, abrirPacote, setPacote, setPacoteRecibo, salvarEvo, excluirSessao, formSessao, salvarSessao, formGerar, gerarSessoes, formPaciente, salvarPaciente, excluirPaciente, formDeclaracao, textoDeclaracao, copiarDeclaracao, registrarDeclaracao, registrarDocManual, salvarDocManual, apagarItem, novaSupervisao, novaFormacao, salvarPerfil, salvarValorHora, novaDespesa, novaDespesaMes, salvarDiaFixa, salvarDiaSala, removerDespesa, exportarJSON, exportarCSV, importarJSON, carregarExemplos, apagarExemplos });
 if (!navigator.onLine) $("offline").style.display = "block";
 render();
