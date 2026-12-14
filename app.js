@@ -292,24 +292,24 @@ V.configuracoes = () => {
   const nEx = state.pacientes.filter(p => p.exemplo).length;
   return `
   <div class="head"><h1>Configurações<em>seus dados e cópias de segurança</em></h1></div>
-  <div>
-    <div class="card"><h2>Seus dados</h2>
-      <form class="form" style="margin-top:10px" onsubmit="event.preventDefault();salvarPerfil()">
-        <div class="full"><label for="cf-n">Nome profissional</label><input id="cf-n" value="${esc(c.nome)}"></div>
-        <div><label for="cf-c">CRP</label><input id="cf-c" value="${esc(c.crp)}" placeholder="05/00000"></div>
-        <div><label for="cf-ci">Cidade dos documentos</label><input id="cf-ci" value="${esc(c.cidade)}"></div>
-        <div class="full"><button class="btn" type="submit">Salvar</button></div></form></div>
+  <div class="grid two" style="align-items:start">
+    <div class="stack" style="gap:14px">
+      <div class="card"><h2>Seus dados</h2>
+        <form class="form" style="margin-top:10px" onsubmit="event.preventDefault();salvarPerfil()">
+          <div class="full"><label for="cf-n">Nome profissional</label><input id="cf-n" value="${esc(c.nome)}"></div>
+          <div><label for="cf-c">CRP</label><input id="cf-c" value="${esc(c.crp)}" placeholder="05/00000"></div>
+          <div><label for="cf-ci">Cidade dos documentos</label><input id="cf-ci" value="${esc(c.cidade)}"></div>
+          <div class="full"><button class="btn" type="submit">Salvar</button></div></form></div>
+      <div class="card"><h2>Conta</h2><p>Conectada como <strong>${esc(state.user?.email)}</strong>.</p><div class="row"><button class="btn ghost" onclick="trocarSenha()">Receber e-mail para trocar a senha</button><button class="btn ghost" onclick="sair()">Sair</button></div></div>
+    </div>
+    <div class="card"><h2>Cópia de segurança e exportação</h2>
+      <p>${d === null ? "Nenhuma cópia baixada até agora." : `Última cópia baixada em ${fmtLong(c.ultimoBackup)}, há ${d} dias.`} O arquivo completo serve para restaurar tudo no sistema; as planilhas abrem no Excel e no Google Planilhas.</p>
+      <div class="row"><button class="btn" onclick="exportarJSON()">Baixar cópia completa</button><button class="btn ghost" onclick="exportarCSV('pacientes')">Planilha de pacientes</button><button class="btn ghost" onclick="exportarCSV('sessoes')">Planilha de sessões e prontuário</button><button class="btn ghost" onclick="$('imp').click()">Restaurar a partir de uma cópia</button><input id="imp" type="file" accept="application/json,.json" style="display:none" onchange="importarJSON(this.files[0]);this.value=''"></div>
+      <p class="note">Os arquivos contêm dados de saúde das pacientes. Guarde em local protegido por senha e não envie por e-mail nem por WhatsApp.</p></div>
   </div>
-  <div class="section card"><h2>Cópia de segurança e exportação</h2>
-    <p>${d === null ? "Nenhuma cópia baixada até agora." : `Última cópia baixada em ${fmtLong(c.ultimoBackup)}, há ${d} dias.`} O arquivo completo serve para restaurar tudo no sistema; as planilhas abrem no Excel e no Google Planilhas.</p>
-    <div class="row"><button class="btn" onclick="exportarJSON()">Baixar cópia completa</button><button class="btn ghost" onclick="exportarCSV('pacientes')">Planilha de pacientes</button><button class="btn ghost" onclick="exportarCSV('sessoes')">Planilha de sessões e prontuário</button><button class="btn ghost" onclick="$('imp').click()">Restaurar a partir de uma cópia</button><input id="imp" type="file" accept="application/json,.json" style="display:none" onchange="importarJSON(this.files[0]);this.value=''"></div>
-    <p class="note">Os arquivos contêm dados de saúde das pacientes. Guarde em local protegido por senha e não envie por e-mail nem por WhatsApp.</p></div>
   <div class="section lock"><strong>Guarda dos prontuários.</strong> A Resolução CFP 01/2009 fala em no mínimo 5 anos, e há orientação de conselho regional para 20 anos a partir do último registro, com base na Lei 13.787/2018. Confirme o prazo com o seu CRP e guarde as cópias baixadas pelo mesmo período.</div>
-  <div class="grid two section">
-    <div class="card"><h2>Dados de exemplo</h2><p>${nEx ? `Há ${nEx} pacientes de exemplo no sistema, com as sessões delas.` : "Nenhum dado de exemplo no sistema."}</p>
-      <div class="row">${nEx ? '<button class="btn danger" onclick="apagarExemplos()">Apagar dados de exemplo</button>' : '<button class="btn ghost" onclick="carregarExemplos()">Carregar dados de exemplo</button>'}</div></div>
-    <div class="card"><h2>Conta</h2><p>Conectada como <strong>${esc(state.user?.email)}</strong>.</p><div class="row"><button class="btn ghost" onclick="trocarSenha()">Receber e-mail para trocar a senha</button><button class="btn ghost" onclick="sair()">Sair</button></div></div>
-  </div>`;
+  ${nEx ? `<div class="section card"><h2>Dados de exemplo</h2><p>Há ${nEx} pacientes de exemplo no sistema, com as sessões delas.</p>
+    <div class="row"><button class="btn danger" onclick="apagarExemplos()">Apagar dados de exemplo</button></div></div>` : ""}`;
 };
 
 V.login = () => state.modoLogin === "criar" ? `
