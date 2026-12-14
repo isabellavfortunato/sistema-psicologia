@@ -148,11 +148,11 @@ V.painel = () => {
     ["agenda", "Agenda", "Sessões da semana e agendamento"],
     ["financeiro", "Financeiro", "Pagamentos, recibos e despesas"],
     ["documentos", "Documentos", "Modelos e documentos emitidos"],
-    ["configuracoes", "Configurações", "Seus dados e cópias de segurança"]
+    ["configuracoes", "Minha conta", "Seus dados e cópias de segurança"]
   ];
   return `${avisosTopo()}
   <div class="head"><h1>${saud}${state.config.nome ? ", " + esc(state.config.nome.split(" ")[0]) : ""}<em>${DIAS[t.getDay()]}, ${fmtLong(ti)}</em></h1></div>
-  ${!state.config.configurado ? '<p class="note" style="margin:-8px 0 16px">Comece por Configurações, preenchendo o seu nome, o CRP e a cidade. Depois cadastre as pacientes.</p>' : ""}
+  ${!state.config.configurado ? '<p class="note" style="margin:-8px 0 16px">Comece por Minha conta, preenchendo o seu nome, o CRP e a cidade. Depois cadastre as pacientes.</p>' : ""}
   <div class="tiles">${botoes.map(([k, nome, sub]) => `<a class="tile" href="#${k}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg><span class="t">${nome}</span><span class="s">${sub}</span></a>`).join("")}</div>`;
 };
 
@@ -291,7 +291,7 @@ V.configuracoes = () => {
   const c = state.config, d = diasSemBackup();
   const nEx = state.pacientes.filter(p => p.exemplo).length;
   return `
-  <div class="head"><h1>Configurações<em>seus dados e cópias de segurança</em></h1></div>
+  <div class="head"><h1>Minha conta<em>seus dados e cópias de segurança</em></h1></div>
   <div class="grid two" style="align-items:start">
     <div class="stack" style="gap:14px">
       <div class="card"><h2>Seus dados</h2>
@@ -566,7 +566,7 @@ function salvarPaciente(id) {
 }
 function excluirPaciente(id) {
   const p = P(id), n = state.sessoes.filter(s => s.pid === id).length;
-  confirmar(`Excluir ${esc(p.nome)} e as ${n} sessões dela, com as evoluções registradas? O prontuário precisa ser guardado pelo prazo do CFP; baixe uma cópia em Configurações antes, se ainda não baixou.`, "Excluir definitivamente", async () => {
+  confirmar(`Excluir ${esc(p.nome)} e as ${n} sessões dela, com as evoluções registradas? O prontuário precisa ser guardado pelo prazo do CFP; baixe uma cópia em Minha conta antes, se ainda não baixou.`, "Excluir definitivamente", async () => {
     try { await gravarEmLote([...state.sessoes.filter(s => s.pid === id).map(s => ({ tipo: "del", col: "sessoes", id: s.id })), ...state.documentos.filter(d => d.pid === id).map(d => ({ tipo: "del", col: "documentos", id: d.id })), ...state.mensalidades.filter(x => x.pid === id).map(x => ({ tipo: "del", col: "mensalidades", id: x.id })), { tipo: "del", col: "pacientes", id }]); state.paciente = null; render(); toast("Paciente excluída."); } catch (e) { falha(e); }
   }, true);
 }

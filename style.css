@@ -210,7 +210,7 @@ input,select,textarea{font-size:16px}
 .tile:first-child .s{color:#dbe4ee}
 .tile:first-child .ic{stroke:#fff}
 .tile .ic{width:34px;height:34px;fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;margin-bottom:6px}
-.tile .t{font-family:var(--display);font-size:clamp(19px,1.9vw,24px);overflow-wrap:anywhere;text-transform:uppercase;letter-spacing:.03em;line-height:1.1}
+.tile .t{font-family:var(--display);font-size:clamp(19px,1.9vw,24px);overflow-wrap:normal;word-break:normal;hyphens:none;text-transform:uppercase;letter-spacing:.03em;line-height:1.1}
 .tile .s{font-size:14px;color:var(--muted)}
 /* ---------- sessões do mês com rolagem a partir de 8 linhas ---------- */
 .rolagem{max-height:440px;overflow-y:auto;-webkit-overflow-scrolling:touch;border-top:1px solid var(--line);margin-top:8px}
