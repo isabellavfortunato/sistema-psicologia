@@ -385,7 +385,7 @@ function render() {
   $("nomeTopo").textContent = state.config.nome || "Consultório";
   $("crpTopo").textContent = state.config.crp ? `psicóloga, CRP ${state.config.crp}` : "psicóloga";
   if (state.carregado.size < COLECOES.length + 1) { app.innerHTML = '<div class="loading">Carregando seus dados…</div>'; return; }
-  const h = (location.hash || "#painel").slice(1), rota = h === "clinica" ? "documentos" : ROTAS.includes(h) ? h : "painel";
+  const h = (location.hash || "#pacientes").slice(1), rota = h === "clinica" ? "documentos" : ROTAS.includes(h) ? h : "pacientes";
   tabs.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + rota));
   const foco = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   app.innerHTML = V[rota]();
@@ -406,6 +406,8 @@ onAuthStateChanged(auth, user => {
   state.user = user; state.carregado = new Set();
   COLECOES.forEach(c => state[c] = []); state.config = { ...CONFIG_PADRAO };
   if (user) {
+    // o sistema sempre abre na lista de pacientes, mesmo que o endereço salvo aponte para outra aba
+    if (!state.abriu) { state.abriu = true; state.paciente = null; history.replaceState(null, "", "#pacientes"); }
     COLECOES.forEach(c => desligar.push(onSnapshot(collection(db, "users", user.uid, c), snap => {
       state[c] = snap.docs.map(d => ({ id: d.id, ...d.data() })); ordenar(); state.carregado.add(c); render();
     }, e => { console.error(e); toast("Não foi possível ler os dados. Confira a conexão."); })));
@@ -726,7 +728,7 @@ async function carregarExemplos() {
     if (["Luísa", "Eduardo"].includes(nome.split(" ")[0])) [-2, -1].forEach(n => { const d = new Date(t.getFullYear(), t.getMonth() + n, 1), k = chaveMes(d.getFullYear(), d.getMonth()); ops.push({ tipo: "set", col: "mensalidades", id: `${pid}_${k}`, dados: { pid, mes: k, valor: nome.startsWith("Luísa") ? 560 : 900, pago: true, recibo: n === -2, semRecibo: false, exemplo: true } }); });
   });
   ops.push({ tipo: "set", col: "despesas", id: novoId("despesas"), dados: { mes: chaveMes(t.getFullYear(), t.getMonth()), item: "Livro de técnicas de TCC", valor: 180, data: iso(new Date(t.getFullYear(), t.getMonth(), 5)), exemplo: true } });
-  try { toast("Carregando os exemplos…"); await gravarEmLote(ops); toast("Dados de exemplo carregados."); location.hash = "painel"; } catch (e) { falha(e); }
+  try { toast("Carregando os exemplos…"); await gravarEmLote(ops); toast("Dados de exemplo carregados."); location.hash = "pacientes"; } catch (e) { falha(e); }
 }
 function apagarExemplos() {
   confirmar("Apagar todas as pacientes e sessões marcadas como exemplo? Os seus dados reais não são tocados.", "Apagar exemplos", async () => {
